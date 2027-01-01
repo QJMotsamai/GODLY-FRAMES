@@ -4,3 +4,6 @@ export * from './timeline.js';
 export * from './scene.js';
 export * from './bvh.js';
 export * from './pathtracer.js';
+export * from './schema.js';
+export * from './patch.js';
+export * from './sim.js';

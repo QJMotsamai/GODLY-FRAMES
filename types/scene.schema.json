@@ -1,0 +1,117 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "godly-frames/scene.schema.json",
+  "title": "Godly Frames scene document",
+  "description": "Typed JSON scene consumed by sceneFromJSON() and validated by validateSceneJSON() (schema v2).",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "id": { "type": "string" },
+    "fps": { "type": "integer", "minimum": 1 },
+    "duration": { "type": "number", "minimum": 0 },
+    "width": { "type": "integer", "minimum": 1 },
+    "height": { "type": "integer", "minimum": 1 },
+    "seed": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+    "camera": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "position": { "$ref": "#/definitions/vec3" },
+        "target": { "$ref": "#/definitions/vec3" },
+        "up": { "$ref": "#/definitions/vec3" },
+        "fov": { "type": "number", "minimum": 1, "maximum": 179 },
+        "aperture": { "type": "number", "minimum": 0, "maximum": 1 },
+        "focusDistance": { "type": "number", "minimum": 0.001, "maximum": 10000 },
+        "near": { "type": "number", "exclusiveMinimum": 0 },
+        "far": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "background": {
+      "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 1 }, "minItems": 3, "maxItems": 3
+    },
+    "envIntensity": { "type": "number", "minimum": 0, "maximum": 10 },
+    "lights": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "type": { "enum": ["point", "area", "directional", "spot", "env"] },
+          "position": { "$ref": "#/definitions/vec3" },
+          "color": { "type": "array", "items": { "type": "number", "minimum": 0 }, "minItems": 3, "maxItems": 3 },
+          "intensity": { "type": "number", "minimum": 0 },
+          "radius": { "type": "number", "minimum": 0 },
+          "target": { "$ref": "#/definitions/vec3" },
+          "cone": { "type": "number", "minimum": 0 },
+          "direction": { "$ref": "#/definitions/vec3" }
+        }
+      }
+    },
+    "meshes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["type"],
+        "properties": {
+          "type": { "enum": ["sphere", "plane", "box", "capsule"] },
+          "name": { "type": "string" },
+          "material": { "$ref": "#/definitions/material" },
+          "clip": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "start": { "type": "number" },
+              "duration": { "type": "number", "minimum": 0 },
+              "trackIndex": { "type": "integer", "minimum": 0 }
+            }
+          },
+          "radius": { "type": "number", "exclusiveMinimum": 0 },
+          "radius2": { "type": "number", "exclusiveMinimum": 0 },
+          "center": { "$ref": "#/definitions/vec3" },
+          "scale": { "type": "array", "items": { "type": "number", "exclusiveMinimum": 0 }, "minItems": 3, "maxItems": 3 },
+          "lat": { "type": "integer", "minimum": 3, "maximum": 1024 },
+          "lon": { "type": "integer", "minimum": 3, "maximum": 1024 },
+          "width": { "type": "number", "exclusiveMinimum": 0 },
+          "depth": { "type": "number", "exclusiveMinimum": 0 },
+          "height": { "type": "number", "exclusiveMinimum": 0 },
+          "y": { "type": "number" },
+          "subdiv": { "type": "integer", "minimum": 1, "maximum": 512 },
+          "a": { "$ref": "#/definitions/vec3" },
+          "b": { "$ref": "#/definitions/vec3" }
+        },
+        "oneOf": [
+          { "properties": { "type": { "const": "sphere" } } },
+          { "properties": { "type": { "const": "plane" } } },
+          { "properties": { "type": { "const": "box" } } },
+          { "properties": { "type": { "const": "capsule" } } }
+        ]
+      }
+    }
+  },
+  "definitions": {
+    "vec3": {
+      "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3
+    },
+    "material": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "albedo": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 1 }, "minItems": 3, "maxItems": 3 },
+        "emission": { "type": "array", "items": { "type": "number", "minimum": 0 }, "minItems": 3, "maxItems": 3 },
+        "metallic": { "type": "number", "minimum": 0, "maximum": 1 },
+        "roughness": { "type": "number", "minimum": 0, "maximum": 1 },
+        "ior": { "type": "number", "minimum": 1, "maximum": 3 },
+        "transmission": { "type": "number", "minimum": 0, "maximum": 1 },
+        "dispersion": { "type": "number", "minimum": 0, "maximum": 1 },
+        "sssRadius": { "type": "array", "items": { "type": "number", "minimum": 0 }, "minItems": 3, "maxItems": 3 },
+        "sssWeight": { "type": "number", "minimum": 0, "maximum": 1 },
+        "coat": { "type": "number", "minimum": 0, "maximum": 1 },
+        "coatRoughness": { "type": "number", "minimum": 0, "maximum": 1 },
+        "sheen": { "type": "number", "minimum": 0, "maximum": 1 },
+        "absorption": { "type": "array", "items": { "type": "number", "minimum": 0 }, "minItems": 3, "maxItems": 3 },
+        "doubleSided": { "type": "boolean" }
+      }
+    }
+  }
+}

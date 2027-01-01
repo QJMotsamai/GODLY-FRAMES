@@ -1,12 +1,13 @@
 {
   "name": "godly-frames",
-  "version": "1.0.0",
-  "description": "Godly Frames — deterministic, CPU-first, scientifically grounded procedural 3D animation studio",
+  "version": "2.0.0",
+  "description": "Godly Frames — deterministic, CPU-first, scientifically grounded procedural 3D animation studio. Typed scenes, verified replay proofs, zero-dependency MP4/GIF/APNG encoding.",
   "type": "module",
   "license": "MIT",
   "private": false,
   "engines": { "node": ">=20" },
   "bin": { "godly": "./src/cli/godly.mjs", "godly-agent": "./src/cli/agent.mjs" },
+  "types": "./index.d.ts",
   "exports": {
     ".": "./src/index.js",
     "./core": "./src/core/index.js",
@@ -15,11 +16,21 @@
     "./render": "./src/render/index.js",
     "./director": "./src/director/index.js",
     "./adapters": "./src/adapters/index.js",
-    "./agent": "./src/agent/index.js"
+    "./agent": "./src/agent/index.js",
+    "./composition": "./src/composition/index.js",
+    "./encoders": "./src/render/encoders.js",
+    "./verify": "./src/core/verify.js",
+    "./typed": "./src/core/schema.js",
+    "./schema.json": "./types/scene.schema.json"
   },
   "scripts": {
     "still": "node src/cli/godly.mjs still",
     "render": "node src/cli/godly.mjs render",
+    "video": "node src/cli/godly.mjs video",
+    "validate": "node src/cli/godly.mjs validate",
+    "lint": "node src/cli/godly.mjs lint",
+    "verify": "node src/cli/godly.mjs verify",
+    "parity": "node src/cli/godly.mjs parity",
     "check": "node src/cli/godly.mjs check",
     "doctor": "node src/cli/godly.mjs doctor",
     "preview": "node src/cli/serve.mjs . 8080",
@@ -31,5 +42,5 @@
   "optionalDependencies": {
     "playwright": "^1.50.0"
   },
-  "files": ["src", "examples", "docs", "integrations", "vendor", "00-START-HERE.md", "MANIFEST.json", "README.md", "LICENSE", "THIRD_PARTY.md"]
+  "files": ["src", "examples", "docs", "integrations", "types", "vendor", "index.d.ts", "00-START-HERE.md", "MANIFEST.json", "README.md", "LICENSE", "THIRD_PARTY.md"]
 }

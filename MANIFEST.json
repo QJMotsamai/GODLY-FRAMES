@@ -9,6 +9,8 @@
     "LICENSE",
     "THIRD_PARTY.md",
     "package.json",
+    "index.d.ts",
+    "types/",
     "src/",
     "examples/",
     "tests/",

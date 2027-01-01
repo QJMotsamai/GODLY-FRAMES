@@ -35,13 +35,33 @@ async function loadScene(source) {
   throw new Error(`Scene module ${source} must export createScene(), scene, or default`);
 }
 
+/**
+ * Resolve a scene source for the verify/parity/video pipelines:
+ * a JSON object (validated downstream) or a (time, frame) => scene factory.
+ * Fresh scene instances per call keep every pipeline replay-safe.
+ */
+async function resolveSceneSource(source) {
+  const path = resolve(source);
+  if (path.endsWith('.json')) return JSON.parse(readFileSync(path, 'utf8'));
+  const module = await import(pathToFileURL(path).href);
+  return (time, frame) => {
+    if (typeof module.createScene === 'function') return module.createScene({ time, frame }).seek(time);
+    if (module.default?.createScene === 'function') return module.default.createScene({ time, frame }).seek(time);
+    const scene = module.scene || module.default;
+    if (!scene) throw new Error(`Scene module ${source} must export createScene(), scene, or default`);
+    return scene.seek(time);
+  };
+}
+
 async function main() {
   if (command === 'doctor') {
     const { textureCatalog } = await import('../render/textures.js');
     const ffmpeg = spawnSync('which', ['ffmpeg'], { encoding: 'utf8' }).stdout.trim();
     console.log(JSON.stringify({
       name: 'Godly Frames', node: process.version, platform: process.platform,
+      version: '2.0.0',
       cpu: true, gpuRequired: false, ffmpeg: ffmpeg || null,
+      nativeEncoding: { mp4: true, h264: true, gif: true, apng: true, png: true, note: 'MP4 (MJPEG or native H.264) muxed natively; ffmpeg optional for H.264 masters' },
       textures: textureCatalog().length,
       optionalAdapters: ['react-postprocessing', 'claude-animation-skills', 'motion-design-skill', 'face-3d-skill', 'dream-textures', 'baku', 'MAGI-1'],
       magiNote: 'MAGI-1 weights are not bundled; full model inference/training requires compatible hardware. CPU fallback is procedural.',
@@ -130,7 +150,224 @@ async function main() {
         child.on('error', reject); child.on('close', code => code === 0 ? resolvePromise() : reject(new Error(`ffmpeg exited ${code}`)));
       });
     }
-    console.log(JSON.stringify({ ...manifest, video, note: video ? null : 'PNG sequence written. Use --gif for a dependency-free GIF or install ffmpeg and rerun with --video for MP4.' }, null, 2));
+    console.log(JSON.stringify({ ...manifest, video, note: video ? null : 'PNG sequence written. Use --gif for a dependency-free GIF, --format mp4 via `godly video`, or install ffmpeg and rerun with --video.' }, null, 2));
+    return;
+  }
+  if (command === 'validate') {
+    const { validateSceneJSON, formatIssues } = await import('../core/schema.js');
+    const file = positional[0];
+    if (!file) throw new Error('Supply a scene JSON file to validate');
+    const data = JSON.parse(readFileSync(resolve(file), 'utf8'));
+    const issues = validateSceneJSON(data);
+    const errors = issues.filter(i => i.severity === 'error');
+    console.log(JSON.stringify({ ok: errors.length === 0, file, errors: errors.length, warnings: issues.length - errors.length, issues, formatted: formatIssues(issues) }, null, 2));
+    if (errors.length) process.exitCode = 1;
+    return;
+  }
+  if (command === 'patch') {
+    const { applyPatch } = await import('../core/patch.js');
+    const { validateSceneJSON, formatIssues } = await import('../core/schema.js');
+    const [sceneFile, patchFile] = positional;
+    if (!sceneFile || !patchFile) throw new Error('Usage: godly patch <scene.json> <patch.json> [-o out.json]');
+    const scene = JSON.parse(readFileSync(resolve(sceneFile), 'utf8'));
+    const patch = JSON.parse(readFileSync(resolve(patchFile), 'utf8'));
+    try {
+      const { scene: next, applied } = applyPatch(scene, patch);
+      const out = resolve(options.out || 'out/patched-scene.json');
+      mkdirSync(dirname(out), { recursive: true });
+      writeFileSync(out, `${JSON.stringify(next, null, 2)}\n`);
+      const issues = validateSceneJSON(next);
+      console.log(JSON.stringify({ ok: true, applied: applied.length, out, remainingWarnings: issues.length, issues: formatIssues(issues) }, null, 2));
+    } catch (error) {
+      console.log(JSON.stringify({ ok: false, error: error.message, index: error.index ?? null, issues: error.issues?.length ? formatIssues(error.issues) : undefined }, null, 2));
+      process.exitCode = 1;
+    }
+    return;
+  }
+  if (command === 'lint') {
+    const { lintComposition, parseComposition } = await import('../composition/index.js');
+    const file = positional[0];
+    if (!file) throw new Error('Supply an HTML composition to lint');
+    const html = readFileSync(resolve(file), 'utf8');
+    const { issues, manifest } = lintComposition(html);
+    const errors = issues.filter(i => i.severity === 'error');
+    console.log(JSON.stringify({ ok: errors.length === 0, file, manifest, issues, errors: errors.length }, null, 2));
+    if (errors.length) process.exitCode = 1;
+    return;
+  }
+  if (command === 'verify') {
+    const { buildReplayManifest, compareWithGolden } = await import('../core/verify.js');
+    const source = positional[0];
+    if (!source) throw new Error('Supply a scene JSON or .mjs module to verify');
+    const sceneSource = await resolveSceneSource(source);
+    const manifest = buildReplayManifest({
+      source: sceneSource,
+      fps: number('fps', 24), frames: number('frames', 8),
+      render: {
+        mode: options.mode || 'raster', width: number('width', 160), height: number('height', 90),
+        samples: number('samples', 4), toneMapping: options.tone || 'agx',
+      },
+    });
+    let goldenResult = null;
+    if (options.golden) {
+      const golden = JSON.parse(readFileSync(resolve(options.golden), 'utf8'));
+      goldenResult = compareWithGolden(manifest, golden);
+    }
+    const outPath = options.out ? resolve(options.out) : null;
+    if (outPath) { mkdirSync(dirname(outPath), { recursive: true }); writeFileSync(outPath, `${JSON.stringify(manifest, null, 2)}\n`); }
+    const ok = manifest.seekOrderIndependent && (!goldenResult || goldenResult.ok);
+    console.log(JSON.stringify({ ok, manifest, goldenResult, out: outPath }, null, 2));
+    if (!ok) process.exitCode = 1;
+    return;
+  }
+  if (command === 'parity') {
+    const { parityReport } = await import('../render/parity.js');
+    const source = positional[0];
+    if (!source) throw new Error('Supply a scene JSON or .mjs module');
+    const sceneSource = await resolveSceneSource(source);
+    const report = await parityReport({
+      source: sceneSource, frames: number('frames', 4), fps: number('fps', 24),
+      workers: number('workers', 2),
+      render: { mode: options.mode || 'raster', width: number('width', 160), height: number('height', 90), samples: number('samples', 2) },
+    });
+    console.log(JSON.stringify(report, null, 2));
+    if (!report.pass) process.exitCode = 1;
+    return;
+  }
+  if (command === 'video') {
+    const { encodeVideo, inspectMp4, encodeWithFfmpeg } = await import('../render/encoders.js');
+    const { decodePng } = await import('../render/png.js');
+    const { createHash } = await import('node:crypto');
+    const { readdirSync } = await import('node:fs');
+    const input = positional[0];
+    if (!input) throw new Error('Supply a scene (.json/.mjs) or a directory of frame-*.png files');
+    const fps = number('fps', 30);
+    const format = options.format || 'mp4';
+    const out = resolve(options.out || `out/godly-frames.${format}`);
+    mkdirSync(dirname(out), { recursive: true });
+    let rgbFrames = [], width = number('width', 0) || undefined, height = number('height', 0) || undefined;
+    const inputPath = resolve(input);
+    const isScene = /\.(json|mjs|js)$/.test(inputPath);
+    if (isScene) {
+      const { renderStill } = await import('../render/engine.js');
+      let sceneSource = await resolveSceneSource(input);
+      if (typeof sceneSource !== 'function') {
+        const { sceneFromJSON } = await import('../director/director.js');
+        const spec = sceneSource;
+        sceneSource = (time, frame) => sceneFromJSON(spec).seek(time);
+      }
+      const frames = number('frames', Math.round(fps * number('duration', 2)));
+      for (let f = 0; f < frames; f++) {
+        const time = f / fps;
+        const result = renderStill(sceneSource(time, f), {
+          time, frame: f, mode: options.mode || 'raster', width: number('width', 320), height: number('height', 180),
+          samples: number('samples', 2), toneMapping: options.tone || 'agx',
+        });
+        rgbFrames.push(result.rgb);
+        width = result.width; height = result.height;
+      }
+    } else {
+      const files = readdirSync(inputPath).filter(f => f.endsWith('.png')).sort();
+      if (!files.length) throw new Error(`No PNG frames found in ${input}`);
+      const decoded = files.map(f => decodePng(readFileSync(`${inputPath}/${f}`)));
+      width = decoded[0].width; height = decoded[0].height;
+      if (decoded.some(d => d.width !== width || d.height !== height)) throw new Error('Mixed frame dimensions in sequence');
+      rgbFrames = decoded.map(d => d.rgb);
+    }
+    let written = out, container = null, encoder = null;
+    if (options.encoder === 'ffmpeg' && format === 'mp4') {
+      const pattern = isScene ? null : `${inputPath}/frame-%05d.png`;
+      if (!pattern) throw new Error('--encoder ffmpeg needs a PNG frame directory input');
+      const result = encodeWithFfmpeg(pattern, out, { fps });
+      if (!result.ok) throw new Error(`ffmpeg encode failed: ${result.reason}`);
+      container = 'mp4-h264'; encoder = 'ffmpeg (bit-exact flags)';
+    } else {
+      const result = encodeVideo(rgbFrames, { format, fps, width, height, quality: number('quality', 82), encoder: options.encoder === 'h264' ? 'h264' : 'native', qp: number('qp', 26) });
+      encoder = result.encoder; container = result.container;
+      if (format === 'png') {
+        const dir = out;
+        mkdirSync(dir, { recursive: true });
+        result.pngFrames.forEach((bytes, i) => writeFileSync(`${dir}/frame-${String(i).padStart(5, '0')}.png`, bytes));
+        written = dir;
+      } else {
+        writeFileSync(out, result.data);
+      }
+    }
+    const data = format === 'png' ? null : readFileSync(written);
+    console.log(JSON.stringify({
+      ok: true, output: written, format, container, encoder, fps,
+      frames: rgbFrames.length, width, height,
+      bytes: data ? data.length : null,
+      sha256: data ? createHash('sha256').update(data).digest('hex') : null,
+      containerValid: data && (container === 'mp4-mjpeg' || container === 'mp4-h264') ? inspectMp4(data).valid : undefined,
+    }, null, 2));
+    return;
+  }
+  if (command === 'formats') {
+    const { probeEncoders, FORMATS } = await import('../render/encoders.js');
+    console.log(JSON.stringify({ formats: FORMATS, ...probeEncoders() }, null, 2));
+    return;
+  }
+  if (command === 'init') {
+    const { defineScene } = await import('../core/schema.js');
+    const name = positional[0] || 'godly-project';
+    const root = resolve(name);
+    mkdirSync(root, { recursive: true });
+    const scene = defineScene({
+      camera: { position: [0, 1.2, 4], target: [0, 1, 0], fov: 45 },
+      background: [0.01, 0.015, 0.025],
+      lights: [{ type: 'area', position: [-2, 3, 3], intensity: 20, color: [1, 0.9, 0.8] }],
+      meshes: [
+        { type: 'sphere', radius: 0.8, center: [0, 1, 0], material: { albedo: [0.75, 0.3, 0.15], roughness: 0.35 } },
+        { type: 'box', width: 1.2, height: 1.2, depth: 1.2, center: [1.6, 0.6, -0.5], material: { albedo: [0.85, 0.85, 0.88], roughness: 0.2, metallic: 0.9 } },
+        { type: 'plane', width: 12, depth: 12, y: 0, material: { albedo: [0.08, 0.09, 0.1], roughness: 0.85 } },
+      ],
+    });
+    writeFileSync(`${root}/scene.json`, `${JSON.stringify(scene, null, 2)}\n`);
+    writeFileSync(`${root}/composition.html`, `<!doctype html>
+<!-- Godly Frames composition: deterministic HTML capture target.
+     Lint it: godly lint composition.html · Capture it: godly capture composition.html -->
+<html data-composition-id="main" data-width="320" data-height="180" data-fps="30">
+<head><meta charset="utf-8"><style>
+  body { margin: 0; background: #04060a; color: #e8e2d4; font: 600 16px system-ui; }
+  .stage { position: relative; width: 320px; height: 180px; overflow: hidden; }
+  .title { position: absolute; left: 16px; top: 60px; font-size: 22px; letter-spacing: 1px; }
+</style></head>
+<body class="stage">
+  <div class="title" data-start="0" data-duration="2" data-track-index="0">GODLY FRAMES</div>
+  <div class="title" data-start="2" data-duration="2" data-track-index="1">DETERMINISTIC. ALWAYS.</div>
+  <script>
+    // Frame function contract: pure function of (frame, fps). No Math.random, no Date.now.
+    window.frame = function (t, n) {
+      document.querySelectorAll('.title').forEach(el => {
+        const start = Number(el.dataset.start), duration = Number(el.dataset.duration);
+        const local = t - start;
+        const p = Math.min(Math.max(local / duration, 0), 1);
+        el.style.opacity = String(p);
+        el.style.transform = 'translateY(' + String((1 - p) * 12) + 'px)';
+      });
+    };
+  </script>
+</body>
+</html>
+`);
+    writeFileSync(`${root}/README.md`, `# ${name}
+
+A Godly Frames project scaffolded by \`godly init\`.
+
+\`\`\`bash
+godly validate scene.json   # schema check
+godly still scene.json --out still.png
+godly verify scene.json     # replay proof: same input, same frames, same output
+godly video scene.json --fps 30 --format mp4 --out video.mp4   # no ffmpeg needed
+godly lint composition.html # determinism lint for HTML compositions
+\`\`\`
+
+- \`scene.json\` — typed 3D scene document (validated against schema v2).
+- \`composition.html\` — HyperFrames-style data-attribute composition.
+\`\`\`
+`);
+    console.log(JSON.stringify({ ok: true, project: root, files: ['scene.json', 'composition.html', 'README.md'] }, null, 2));
     return;
   }
   throw new Error(`Unknown command: ${command}`);

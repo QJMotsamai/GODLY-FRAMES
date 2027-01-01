@@ -5,3 +5,8 @@ export * from './png.js';
 export * from './gif.js';
 export * from './engine.js';
 export * from './capture.js';
+export * from './jpeg.js';
+export * from './mp4.js';
+export * from './h264.js';
+export * from './apng.js';
+export * from './encoders.js';

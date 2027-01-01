@@ -10,6 +10,43 @@ The design rule is simple: **the same frame number produces the same image**. Bu
 
 **Contributer: qophe junior motsamai**
 
+## What's new in v2.0 — determinism you can verify, video without FFmpeg
+
+v2.0 closes the gap with the deterministic code-video toolset (HyperFrames,
+Motion SDK, DefinedMotion, AnimForge) and adds capabilities none of them
+ship — see [docs/COMPARE.md](docs/COMPARE.md) for the feature matrix:
+
+- **Typed scenes with actionable errors.** Schema-v2 validation
+  (`godly validate`) returns `{ code, path, message, suggested_fix }`;
+  `defineScene()` fails at authoring time. Ships with a draft-07 JSON
+  Schema (`types/scene.schema.json`) and TypeScript declarations
+  (`index.d.ts`).
+- **Replay proofs, not claims.** `godly verify` renders a sequence forward
+  *and in reverse* through fresh scene instances and compares SHA-256 frame
+  hashes. The manifest (`sequenceHash`, `sceneHash`, per-frame hashes) pins
+  in CI with `--golden`: "same input, same frames, same output" becomes a
+  failing test instead of a README line.
+- **Native MP4 with zero dependencies.** A pure-JS deterministic JPEG
+  encoder plus an ISO-BMFF muxer (`src/render/jpeg.js`, `src/render/mp4.js`)
+  produce a standards-valid MP4 — no FFmpeg, no native code, zero
+  timestamps, byte-identical output across runs (the printed `sha256` is
+  the proof). GIF and lossless APNG encoders are built in too. FFmpeg is
+  optional and used only for pinned bit-exact H.264 masters.
+- **A parity harness with numbers.** `godly parity` proves seek-order
+  independence, worker-parallel byte-parity (multi-core renders are
+  bit-exact), and rasterizer/path-tracer silhouette agreement (IoU ≥ 0.99).
+- **Fixed-step simulation.** `FixedStepSimulation` drives physics on an
+  integer tick grid with per-tick hashes — state evolution is checkable,
+  and seek-order independence of the simulation is provable
+  (`proveSeekOrderIndependence()`).
+- **Streamed scene patches.** RFC 6902 JSON Patch (`godly patch`) where
+  every accepted patch leaves a renderable scene; schema-invalid edits are
+  rejected atomically with the reason.
+- **HTML composition linting.** `godly lint` extracts the data-attribute
+  composition manifest and rejects determinism violations (`Math.random`,
+  `Date.now`, `performance.now`, render-time network I/O, `.play()`) with
+  codes and fixes — the same contract as scene validation.
+
 ## Repository presentation
 
 - [Animated README preview](docs/assets/godly-frames-readme-preview.gif) — 960×540, 12-second looping GIF.
@@ -26,7 +63,7 @@ The README preview is an original motion-graphics composition rendered from `exa
 
 ## Quick start
 
-Use a current Node.js release. The validation environment used Node.js 22.24.0. The core has no required runtime npm dependencies; Playwright is optional for browser capture adapters, and FFmpeg is optional except for MP4 encoding and MP3 conversion.
+Use a current Node.js release (>= 20). The core has no required runtime npm dependencies; Playwright is optional for browser capture adapters, FFmpeg is optional and only needed for H.264 masters (`--encoder ffmpeg`) — native MP4/GIF/APNG encoding is built in.
 
 ```bash
 npm install
@@ -41,15 +78,31 @@ node src/cli/godly.mjs render examples/motion-graphic.mjs \
 
 node src/cli/godly.mjs render examples/motion-graphic.mjs \
   --width 320 --height 180 --fps 30 --duration 2 --gif out/preview.gif
+
+# v2: deterministic MP4 without ffmpeg — byte-identical output (sha256 printed)
+node src/cli/godly.mjs video examples/scene.json --fps 30 --width 640 --height 360 \
+  --format mp4 --out out/demo.mp4
+
+# v2: replay proof + parity harness + typed validation + composition lint
+node src/cli/godly.mjs verify examples/scene.json --frames 24 --out out/replay.json
+node src/cli/godly.mjs parity examples/scene.json --frames 4 --workers 2
+node src/cli/godly.mjs validate examples/scene.json
+node src/cli/godly.mjs lint examples/composition.html
 ```
 
-`render` writes numbered PNG files and `manifest.json`. The direct CLI GIF path is dependency-free. With FFmpeg available, append `--video out/movie.mp4` to encode an MP4. Open `examples/preview.html` through `npm run preview`, or use `examples/hyperframes.html` for the paused `window.__timelines` contract.
+`render` writes numbered PNG files and `manifest.json`. `video` encodes MP4/GIF/APNG natively (or from an existing PNG frame directory). Open `examples/preview.html` through `npm run preview`, or use `examples/hyperframes.html` for the paused `window.__timelines` contract. The full command reference is [docs/CLI.md](docs/CLI.md).
 
 ## What is included
 
 | Area | Implementation |
 | --- | --- |
 | Deterministic motion | HyperFrames-style `window.__timelines`, Remotion-style `interpolate()` and closed-form `spring()`, Motion Canvas-style signals and coroutine director |
+| Verified determinism (v2) | Replay manifests with SHA-256 frame hashes and golden baselines, parity harness (seek-order, worker-parallel, raster/tracer IoU), fixed-step simulation with hash trajectories |
+| Typed scenes (v2) | Schema-v2 validator with `{code, path, message, suggested_fix}` issues, `defineScene()`, draft-07 JSON Schema, TypeScript declarations |
+| Streaming edits (v2) | RFC 6902 JSON Patch, schema-validated and atomic, CLI + API |
+| Deterministic encoding (v2) | Native MP4 (MJPEG or pure-JS H.264/AVC in ISO-BMFF, zero deps, byte-identical), JPEG encoder, GIF, lossless APNG, PNG sequences, optional pinned bit-exact FFmpeg H.264 |
+| Composition tooling (v2) | Data-attribute composition parser, determinism linter (GF-L codes), headless capture |
+
 | Scene and geometry | Scene graph, cameras, lights, triangle meshes, UVs, normals, bounds, BVH acceleration |
 | Biology | Skin tones, melanin, hemoglobin absorption, capillary refill, melatonin/circadian input, veins, friction ridges, pores, micro-relief, subsurface scattering, surface-only mode |
 | Rigging | Skeleton, joints, hierarchical bones, automatic distance weights, linear-blend skinning, procedural gait and posing |

@@ -1,0 +1,51 @@
+<!doctype html>
+<!-- Godly Frames HTML composition (HyperFrames-style data attributes).
+     Lint:      godly lint examples/composition.html
+     Manifest:  see docs/CLI.md — parseComposition() extracts this schema
+     Capture:   godly capture examples/composition.html (headless Chrome)
+     Contract:  same input, same frames, same output. No Math.random, no
+                Date.now, no network I/O, no .play() — animation is a pure
+                function of the frame time t = frame / fps. -->
+<html lang="en" data-composition-id="godly-explainer" data-width="480" data-height="270" data-fps="30">
+<head>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; background: #04060a; color: #efe9d8; font-family: system-ui, sans-serif; }
+  .stage { position: relative; width: 480px; height: 270px; overflow: hidden; }
+  .title, .subtitle, .badge { position: absolute; left: 32px; will-change: transform, opacity; }
+  .title { top: 96px; font-size: 34px; font-weight: 800; letter-spacing: 2px; }
+  .subtitle { top: 140px; font-size: 15px; font-weight: 400; opacity: 0; color: #9fb8c8; }
+  .badge { top: 200px; font-size: 12px; font-weight: 600; color: #ffd18a; letter-spacing: 1.5px; }
+  .rule { position: absolute; left: 32px; top: 130px; width: 0; height: 2px; background: #d8a24a; }
+</style>
+</head>
+<body class="stage">
+  <div class="title" data-start="0" data-duration="2" data-track-index="0">GODLY FRAMES</div>
+  <div class="rule"  data-start="0.2" data-duration="0.8" data-track-index="0"></div>
+  <div class="subtitle" data-start="0.6" data-duration="1.4" data-track-index="1">deterministic · CPU-first · zero dependencies</div>
+  <div class="badge" data-start="2" data-duration="1" data-track-index="1">SAME INPUT → SAME FRAMES → SAME OUTPUT</div>
+
+  <script>
+    // Pure frame function: everything derives from t = frame / fps.
+    window.frame = function (t) {
+      const clamp01 = v => Math.min(Math.max(v, 0), 1);
+      const ease = p => p * p * (3 - 2 * p); // smoothstep
+      document.querySelectorAll('[data-start]').forEach(el => {
+        const start = Number(el.dataset.start), duration = Number(el.dataset.duration || 1);
+        const p = ease(clamp01((t - start) / duration));
+        el.style.opacity = String(p);
+        el.style.transform = 'translateY(' + ((1 - p) * 14).toFixed(2) + 'px)';
+      });
+      const rule = document.querySelector('.rule');
+      if (rule) {
+        const p = clamp01((t - 0.2) / 0.8);
+        rule.style.width = (p * 200) + 'px';
+      }
+    };
+    // Paused timeline registry for adapter-based capture (GSAP/CSS/Lottie/
+    // Three.js/WAAPI register here the same way).
+    window.__timelines = window.__timelines || {};
+    window.__timelines['godly-explainer'] = { duration: 3, fps: 30, seek(t) { window.frame(t); } };
+  </script>
+</body>
+</html>

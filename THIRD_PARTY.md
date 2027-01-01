@@ -9,6 +9,7 @@ Vendored repositories retain their own copyright and license files under `vendor
 - Dream Textures: GPL-3.0; see its `LICENSE`.
 - Baku: GPL-3.0-or-later; see its `LICENSE` and bundled Blender/Cycles notices where present.
 - MAGI-1: Apache-2.0; see its `LICENSE`.
+- Cisco OpenH264 (BSD-2-Clause): the normative H.264 CAVLC VLC tables in `src/render/h264Tables.js` were cross-checked against OpenH264's encoder tables (same values as ITU-T H.264 Tables 9-5..9-11); no OpenH264 code is included.
 
 The Godly Frames original core is MIT-licensed. A combined distribution containing GPL vendored code must be reviewed for GPL source/notice obligations; packaging does not remove those obligations. No `baku-kit` code is included because its license contains a No Claude exclusion.
 

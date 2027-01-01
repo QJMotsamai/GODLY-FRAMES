@@ -1,5 +1,5 @@
 /** Shot direction, deterministic scene clips and production-ready prompt specs. */
-import { Camera, Scene, Light, Material, Mesh, sphereGeometry, planeGeometry } from '../core/scene.js';
+import { Camera, Scene, Light, Material, Mesh, sphereGeometry, planeGeometry, boxGeometry, capsuleGeometry } from '../core/scene.js';
 import { V } from '../core/math.js';
 import { Timeline, registerTimeline, interpolate, EASING } from '../core/timeline.js';
 
@@ -73,6 +73,11 @@ export function sceneFromJSON(data) {
     let geometry;
     if (item.type === 'sphere') geometry = sphereGeometry(item.radius || 1, item.lat || 20, item.lon || 28, V(...(item.center || [0,0,0])), V(...(item.scale || [1,1,1])));
     else if (item.type === 'plane') geometry = planeGeometry(item.width || 10, item.depth || 10, item.y || 0, item.subdiv || 1);
+    else if (item.type === 'box') geometry = boxGeometry(item.width || 1, item.height || 1, item.depth || 1, V(...(item.center || [0, 0, 0])));
+    else if (item.type === 'capsule') {
+      const a = V(...(item.a || [0, 0, 0])), b = V(...(item.b || [0, 1, 0]));
+      geometry = capsuleGeometry(a, b, item.radius || 0.25, item.radius2 || item.radius || 0.25);
+    }
     else throw new Error(`Unsupported JSON mesh type: ${item.type}`);
     const material = new Material(item.material || {});
     scene.add(new Mesh(geometry, material, { name: item.name, clip: item.clip }));
