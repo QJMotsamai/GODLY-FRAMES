@@ -1,0 +1,6 @@
+{
+  "repository": "https://github.com/anomalyco/baku",
+  "commit": "6a4e6e4107e4400d2f0cef81f23d36abdbad5dda",
+  "license": "GPL-3.0-or-later",
+  "snapshot": "source/docs; large media and model weights excluded"
+}

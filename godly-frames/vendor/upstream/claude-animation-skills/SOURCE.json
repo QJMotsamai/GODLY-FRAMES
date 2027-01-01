@@ -1,0 +1,6 @@
+{
+  "repository": "https://github.com/artemnovitckii/claude-animation-skills",
+  "commit": "e225238a715e5533c0c8f1579eb159a2b849760a",
+  "license": "MIT",
+  "snapshot": "source/docs; large media and model weights excluded"
+}

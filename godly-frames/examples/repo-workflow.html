@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Godly Frames — From Repository to Render</title>
+<style>
+  *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#070b18;color:#f5f7ff;font-family:Arial,sans-serif}
+  #stage{position:relative;width:1280px;height:720px;overflow:hidden;background:radial-gradient(circle at 85% 12%,#26315b 0,#111a35 36%,#070b18 75%)}
+  .grid{position:absolute;inset:0;opacity:.13;background-image:linear-gradient(#7f8cff 1px,transparent 1px),linear-gradient(90deg,#7f8cff 1px,transparent 1px);background-size:64px 64px}
+  .top{position:absolute;left:64px;right:64px;top:48px;display:flex;align-items:center;justify-content:space-between}
+  .brand{font-size:24px;font-weight:800;letter-spacing:-.03em}.brand span{color:#9fb0ff}.step{font:700 15px monospace;color:#aebcff;letter-spacing:.08em}
+  h1{position:absolute;left:64px;top:112px;margin:0;font-size:48px;letter-spacing:-.045em}.subtitle{position:absolute;left:66px;top:176px;color:#aeb9d4;font-size:20px}
+  .terminal{position:absolute;left:64px;top:232px;width:740px;height:382px;border:1px solid #7182c455;border-radius:18px;background:#0b1122ee;box-shadow:0 20px 70px #0005;overflow:hidden}
+  .bar{height:46px;background:#151e35;border-bottom:1px solid #ffffff12;display:flex;align-items:center;padding:0 18px;gap:8px}.dot{width:10px;height:10px;border-radius:50%;background:#ff6b81}.dot:nth-child(2){background:#ffd166}.dot:nth-child(3){background:#65e6a5}.title{margin-left:12px;color:#8e9bbb;font:14px monospace}
+  pre{margin:0;padding:24px 26px;color:#e5ebff;font:18px/1.75 monospace;white-space:pre-wrap}.prompt{color:#8fa5ff}.cmd{color:#f5f7ff}.ok{color:#72e6b1}.muted{color:#8997b7}
+  .outputs{position:absolute;right:64px;top:232px;width:330px;display:grid;gap:16px}.card{padding:20px 22px;border:1px solid #ffffff20;border-radius:16px;background:#ffffff09}.card .label{font:700 13px monospace;color:#8fa5ff;letter-spacing:.08em;text-transform:uppercase}.card .value{margin-top:8px;font-size:23px;font-weight:700}.card .note{margin-top:6px;color:#aeb9d4;font-size:16px;line-height:1.35}
+  .flow{position:absolute;left:66px;right:66px;bottom:58px;display:flex;align-items:center;gap:12px;color:#aeb9d4;font:15px monospace}.node{padding:10px 14px;border:1px solid #ffffff20;border-radius:9px;background:#ffffff08}.arrow{color:#687bb8}.caption{position:absolute;right:66px;bottom:62px;color:#8f9abb;font-size:14px}
+</style>
+</head>
+<body>
+<div id="stage" data-composition-id="repo_workflow" data-width="1280" data-height="720" data-duration="2" data-fps="10">
+  <div class="grid"></div>
+  <div class="top"><div class="brand">Godly <span>Frames</span></div><div class="step" id="step">REPOSITORY → RENDER</div></div>
+  <h1 id="heading">One repository. Every frame.</h1><div class="subtitle" id="subtitle">A deterministic path from source files to a shareable artifact.</div>
+  <div class="terminal" id="terminal"><div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="title">terminal — godly-frames</span></div><pre><span class="prompt">$</span> <span class="cmd">npm install</span>
+<span class="prompt">$</span> <span class="cmd">npm test</span> <span class="ok">✓ 16 tests</span>
+<span class="prompt">$</span> <span class="cmd">node src/cli/godly.mjs still \</span>
+<span class="muted">    examples/scene.json --width 1280 --height 720 \</span>
+<span class="muted">    --out out/still.png</span>
+<span class="ok">✓ wrote out/still.png</span></pre></div>
+  <div class="outputs" id="outputs"><div class="card"><div class="label">Input</div><div class="value">Scene + HTML</div><div class="note">JSON, modules, or a seekable composition</div></div><div class="card"><div class="label">Renderer</div><div class="value">CPU-first</div><div class="note">PNG, GIF, MP4, MP3, or ZIP</div></div><div class="card"><div class="label">Output</div><div class="value">frame_000001.png</div><div class="note">Plus manifest and metrics</div></div></div>
+  <div class="flow" id="flow"><span class="node">source</span><span class="arrow">→</span><span class="node">seek(time)</span><span class="arrow">→</span><span class="node">capture</span><span class="arrow">→</span><span class="node">artifact</span></div><div class="caption">Contributor · qophe junior motsamai</div>
+</div>
+<script>
+  const stage=document.querySelector('#stage'),terminal=document.querySelector('#terminal'),outputs=document.querySelector('#outputs'),flow=document.querySelector('#flow'),heading=document.querySelector('#heading'),subtitle=document.querySelector('#subtitle'),step=document.querySelector('#step');
+  window.frame=(time)=>{
+    const scale=Math.min(window.innerWidth/1280,window.innerHeight/720);stage.style.transform=`scale(${scale})`;stage.style.transformOrigin='top left';
+    const p=Math.min(1,Math.max(0,time/1.25)),e=1-Math.pow(1-p,3);
+    terminal.style.opacity=e;terminal.style.transform=`translateY(${(1-e)*24}px)`;
+    outputs.style.opacity=e;outputs.style.transform=`translateX(${(1-e)*28}px)`;
+    flow.style.opacity=e;heading.style.opacity=e;subtitle.style.opacity=e;step.style.opacity=e;
+    return {time};
+  };
+  window.frame(0);
+</script>
+</body>
+</html>

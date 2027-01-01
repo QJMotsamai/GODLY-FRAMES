@@ -1,0 +1,33 @@
+{
+  "project": "Godly Frames",
+  "version": "1.0.0",
+  "root": "godly-frames/",
+  "distribution": "updated ZIP",
+  "archive": "godly-frames-updated.zip",
+  "archiveStatus": "Current working source tree with agent adapter and presentation assets; supersedes earlier V8 archive",
+  "contents": [
+    "00-START-HERE.md",
+    "README.md",
+    "LICENSE",
+    "THIRD_PARTY.md",
+    "package.json",
+    "src/",
+    "examples/",
+    "tests/",
+    "docs/",
+    "docs/assets/",
+    "integrations/",
+    "vendor/upstream/"
+  ],
+  "presentation": {
+    "cover": "docs/assets/godly-frames-cover.png",
+    "workflow": "docs/assets/godly-frames-workflow.png",
+    "explainer": "docs/assets/godly-frames-explainer.mp4",
+    "subtitles": "docs/assets/godly-frames-explainer.srt",
+    "script": "docs/EXPLAINER_SCRIPT.md",
+    "hashtags": "docs/HASHTAGS.md"
+  },
+  "testCommand": "node --test tests/*.test.mjs",
+  "cpuCore": true,
+  "magiWeightsBundled": false
+}

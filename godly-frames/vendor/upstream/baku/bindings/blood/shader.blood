@@ -1,0 +1,380 @@
+namespace baku
+
+/// A live graph edits one material; nodes are scoped to that graph.
+@derive(Copy) pub struct MatGraph { pub mat: Mat }
+@derive(Copy) pub struct ShaderNode { pub mat: Mat, pub id: u32 }
+
+pub fn Mat.graph(m: Mat) -> MatGraph { MatGraph { mat: m } }
+pub fn Scene.graph(s: Scene, name: str) -> MatGraph needs { Baku } fails { BaError } {
+    s.material(name, Pbr {})?.graph()
+}
+pub fn MatGraph.bsdf(g: MatGraph) -> ShaderNode { ShaderNode { mat: g.mat, id: 1 } }
+pub fn MatGraph.node(g: MatGraph, kind: str) -> ShaderNode needs { Baku } fails { BaError } {
+    let id = 0u32
+    provide { std.mem.Arena } { expect_ok(Baku.shader_node(g.mat.scene.handle,g.mat.id,cstr(kind)?,mut id))? }
+    ShaderNode { mat: g.mat, id }
+}
+pub fn ShaderNode.float(n: ShaderNode, key: str, value: f32) -> ShaderNode needs { Baku } fails { BaError } {
+    provide { std.mem.Arena } { expect_ok(Baku.shader_float(n.mat.scene.handle,n.mat.id,n.id,cstr(key)?,value))? }
+    n
+}
+pub fn ShaderNode.int(n: ShaderNode, key: str, value: i32) -> ShaderNode needs { Baku } fails { BaError } {
+    provide { std.mem.Arena } { expect_ok(Baku.shader_int(n.mat.scene.handle,n.mat.id,n.id,cstr(key)?,value))? }
+    n
+}
+pub fn ShaderNode.flag(n: ShaderNode, key: str, value: bool) -> ShaderNode needs { Baku } fails { BaError } {
+    provide { std.mem.Arena } { expect_ok(Baku.shader_bool(n.mat.scene.handle,n.mat.id,n.id,cstr(key)?,if value { 1 } else { 0 }))? }
+    n
+}
+pub fn ShaderNode.vec(n: ShaderNode, key: str, value: [f32; 3]) -> ShaderNode needs { Baku } fails { BaError } {
+    provide { std.mem.Arena } { expect_ok(Baku.shader_vec(n.mat.scene.handle,n.mat.id,n.id,cstr(key)?,value))? }
+    n
+}
+pub fn ShaderNode.text(n: ShaderNode, key: str, value: str) -> ShaderNode needs { Baku } fails { BaError } {
+    provide { std.mem.Arena } { expect_ok(Baku.shader_str(n.mat.scene.handle,n.mat.id,n.id,cstr(key)?,cstr(value)?))? }
+    n
+}
+pub fn ShaderNode.image(n: ShaderNode, path: str) -> ShaderNode needs { Baku } fails { BaError } {
+    provide { std.mem.Arena } { expect_ok(Baku.shader_image(n.mat.scene.handle,n.mat.id,n.id,cstr(path)?))? }
+    n
+}
+pub fn ShaderNode.ramp(n: ShaderNode, pos: [f32], rgba: [f32]) -> ShaderNode needs { Baku } fails { BaError } {
+    if pos.len == 0 { fail rejected(BA_INVALID_ARGUMENT, "color ramp has no stops | fix: pass one or more positions from 0 to 1") }
+    counted("rgba", rgba.len, pos.len * 4, "r, g, b, a for each of the ${pos.len} stops")?
+    expect_ok(Baku.shader_ramp(n.mat.scene.handle,n.mat.id,n.id,pos,rgba,std.ffi.CSize.from_u64(pos.len)))?
+    n
+}
+priv fn same_material(to: Mat, from: Mat) needs { Baku } fails { BaError } {
+    if to.id != from.id { fail rejected(BA_INVALID_HANDLE, "the source node belongs to another material's graph | fix: create the node in the graph it feeds") }
+}
+pub fn ShaderNode.input(n: ShaderNode, inlet: str, src: ShaderNode, outlet: str) -> ShaderNode needs { Baku } fails { BaError } {
+    same(n.mat.scene,src.mat.scene)?
+    same_material(n.mat, src.mat)?
+    provide { std.mem.Arena } {
+        expect_ok(Baku.shader_link(n.mat.scene.handle,n.mat.id,src.id,cstr(outlet)?,n.id,cstr(inlet)?))?
+    }
+    n
+}
+pub fn MatGraph.output(g: MatGraph, slot: str, src: ShaderNode, outlet: str) -> MatGraph needs { Baku } fails { BaError } {
+    same(g.mat.scene,src.mat.scene)?
+    same_material(g.mat, src.mat)?
+    provide { std.mem.Arena } {
+        expect_ok(Baku.shader_output(g.mat.scene.handle,g.mat.id,cstr(slot)?,src.id,cstr(outlet)?))?
+    }
+    g
+}
+
+@derive(Copy) pub struct RampStop { pub pos: f32, pub color: [f32; 4] }
+
+pub fn MatGraph.surface(g: MatGraph, src: ShaderNode, outlet: str) -> MatGraph needs { Baku } fails { BaError } {
+    g.output("surface", src, outlet)?
+}
+pub fn MatGraph.volume(g: MatGraph, src: ShaderNode, outlet: str) -> MatGraph needs { Baku } fails { BaError } {
+    g.output("volume", src, outlet)?
+}
+pub fn MatGraph.displacement_out(g: MatGraph, src: ShaderNode, outlet: str) -> MatGraph needs { Baku } fails { BaError } {
+    g.output("displacement", src, outlet)?
+}
+
+pub fn MatGraph.principled(g: MatGraph) -> ShaderNode needs { Baku } fails { BaError } {
+    g.node("principled_bsdf")?
+}
+pub fn MatGraph.principled_volume(g: MatGraph, density: f32, anisotropy: f32, color: [f32; 3]) -> ShaderNode needs { Baku } fails { BaError } {
+    g.node("principled_volume")?.float("density", density)?.float("anisotropy", anisotropy)?.vec("color", color)?
+}
+pub fn MatGraph.principled_hair(g: MatGraph, melanin: f32, roughness: f32) -> ShaderNode needs { Baku } fails { BaError } {
+    g.node("principled_hair_bsdf")?.text("parametrization", "Melanin concentration")?.float("melanin", melanin)?.float("roughness", roughness)?
+}
+pub fn MatGraph.glass(g: MatGraph, ior: f32, roughness: f32) -> ShaderNode needs { Baku } fails { BaError } {
+    g.node("glass_bsdf")?.float("IOR", ior)?.float("roughness", roughness)?
+}
+pub fn MatGraph.emission(g: MatGraph, color: [f32; 3], strength: f32) -> ShaderNode needs { Baku } fails { BaError } {
+    g.node("emission")?.vec("color", color)?.float("strength", strength)?
+}
+pub fn MatGraph.transparent(g: MatGraph, color: [f32; 3]) -> ShaderNode needs { Baku } fails { BaError } {
+    g.node("transparent_bsdf")?.vec("color", color)?
+}
+pub fn MatGraph.mix_shader(g: MatGraph, fac: f32) -> ShaderNode needs { Baku } fails { BaError } {
+    g.node("mix_shader")?.float("fac", fac)?
+}
+pub fn MatGraph.add_shader(g: MatGraph) -> ShaderNode needs { Baku } fails { BaError } {
+    g.node("add_shader")?
+}
+
+pub fn MatGraph.noise(g: MatGraph, scale: f32, detail: f32, roughness: f32) -> ShaderNode needs { Baku } fails { BaError } {
+    g.node("noise_texture")?.float("scale", scale)?.float("detail", detail)?.float("roughness", roughness)?
+}
+pub fn MatGraph.voronoi(g: MatGraph, scale: f32, feature: str) -> ShaderNode needs { Baku } fails { BaError } {
+    g.node("voronoi_texture")?.float("scale", scale)?.text("feature", feature)?
+}
+pub fn MatGraph.wave(g: MatGraph, scale: f32, wave_type: str) -> ShaderNode needs { Baku } fails { BaError } {
+    g.node("wave_texture")?.float("scale", scale)?.text("wave_type", wave_type)?
+}
+pub fn MatGraph.brick(g: MatGraph, scale: f32) -> ShaderNode needs { Baku } fails { BaError } {
+    g.node("brick_texture")?.float("scale", scale)?
+}
+pub fn MatGraph.checker(g: MatGraph, scale: f32) -> ShaderNode needs { Baku } fails { BaError } {
+    g.node("checker_texture")?.float("scale", scale)?
+}
+pub fn MatGraph.white_noise(g: MatGraph) -> ShaderNode needs { Baku } fails { BaError } {
+    g.node("white_noise_texture")?
+}
+pub fn MatGraph.gabor(g: MatGraph, scale: f32, frequency: f32) -> ShaderNode needs { Baku } fails { BaError } {
+    g.node("gabor_texture")?.float("scale", scale)?.float("frequency", frequency)?
+}
+
+pub fn MatGraph.color_ramp(g: MatGraph, stops: [RampStop]) -> ShaderNode needs { Baku } fails { BaError } {
+    if stops.len == 0u64 { fail rejected(BA_INVALID_ARGUMENT, "color ramp has no stops | fix: pass one or more `RampStop` values") }
+    let pos: Vec<f32> = []
+    let rgba: Vec<f32> = []
+    for st in stops {
+        pos.push(st.pos)
+        rgba.push(st.color[0])
+        rgba.push(st.color[1])
+        rgba.push(st.color[2])
+        rgba.push(st.color[3])
+    }
+    g.node("color_ramp")?.ramp(pos, rgba)?
+}
+pub fn MatGraph.curve_rgb(g: MatGraph) -> ShaderNode needs { Baku } fails { BaError } {
+    g.node("rgb_curves")?
+}
+pub fn MatGraph.bump(g: MatGraph, strength: f32, distance: f32) -> ShaderNode needs { Baku } fails { BaError } {
+    g.node("bump")?.float("strength", strength)?.float("distance", distance)?
+}
+pub fn MatGraph.displacement(g: MatGraph, scale: f32, midlevel: f32) -> ShaderNode needs { Baku } fails { BaError } {
+    g.node("displacement")?.float("scale", scale)?.float("midlevel", midlevel)?
+}
+pub fn MatGraph.normal_map(g: MatGraph, strength: f32, space: str) -> ShaderNode needs { Baku } fails { BaError } {
+    g.node("normal_map")?.float("strength", strength)?.text("space", space)?
+}
+
+pub fn MatGraph.ao(g: MatGraph, distance: f32, samples: i32) -> ShaderNode needs { Baku } fails { BaError } {
+    g.node("ambient_occlusion")?.float("distance", distance)?.int("samples", samples)?
+}
+pub fn MatGraph.bevel_node(g: MatGraph, radius: f32, samples: i32) -> ShaderNode needs { Baku } fails { BaError } {
+    g.node("bevel")?.float("radius", radius)?.int("samples", samples)?
+}
+pub fn MatGraph.light_path(g: MatGraph) -> ShaderNode needs { Baku } fails { BaError } {
+    g.node("light_path")?
+}
+pub fn MatGraph.geometry(g: MatGraph) -> ShaderNode needs { Baku } fails { BaError } {
+    g.node("geometry")?
+}
+pub fn MatGraph.tex_coord(g: MatGraph) -> ShaderNode needs { Baku } fails { BaError } {
+    g.node("tex_coord")?
+}
+pub fn MatGraph.mapping(g: MatGraph, loc: [f32; 3], rot: [f32; 3], scale: [f32; 3]) -> ShaderNode needs { Baku } fails { BaError } {
+    g.node("mapping")?.vec("location", loc)?.vec("rotation", rot)?.vec("scale", scale)?
+}
+pub fn MatGraph.attribute(g: MatGraph, name: str) -> ShaderNode needs { Baku } fails { BaError } {
+    g.node("attribute")?.text("attribute", name)?
+}
+
+pub fn MatGraph.math(g: MatGraph, op: str) -> ShaderNode needs { Baku } fails { BaError } {
+    g.node("math")?.text("math_type", op)?
+}
+pub fn MatGraph.vector_math(g: MatGraph, op: str) -> ShaderNode needs { Baku } fails { BaError } {
+    g.node("vector_math")?.text("math_type", op)?
+}
+pub fn MatGraph.mix_color(g: MatGraph, blend_type: str, fac: f32) -> ShaderNode needs { Baku } fails { BaError } {
+    g.node("mix_color")?.text("blend_type", blend_type)?.float("fac", fac)?
+}
+pub fn MatGraph.map_range(g: MatGraph, from_min: f32, from_max: f32, to_min: f32, to_max: f32, do_clamp: bool) -> ShaderNode needs { Baku } fails { BaError } {
+    g.node("map_range")?.float("from_min", from_min)?.float("from_max", from_max)?.float("to_min", to_min)?.float("to_max", to_max)?.flag("clamp", do_clamp)?
+}
+pub fn MatGraph.clamp(g: MatGraph, min_v: f32, max_v: f32) -> ShaderNode needs { Baku } fails { BaError } {
+    g.node("clamp")?.float("min", min_v)?.float("max", max_v)?
+}
+pub fn MatGraph.fresnel(g: MatGraph, ior: f32) -> ShaderNode needs { Baku } fails { BaError } {
+    g.node("fresnel")?.float("IOR", ior)?
+}
+pub fn MatGraph.layer_weight(g: MatGraph, blend: f32) -> ShaderNode needs { Baku } fails { BaError } {
+    g.node("layer_weight")?.float("blend", blend)?
+}
+pub fn MatGraph.blackbody(g: MatGraph, temperature: f32) -> ShaderNode needs { Baku } fails { BaError } {
+    g.node("blackbody")?.float("temperature", temperature)?
+}
+pub fn MatGraph.image_tex(g: MatGraph, path: str, colorspace: str) -> ShaderNode needs { Baku } fails { BaError } {
+    g.node("image_texture")?.image(path)?.text("colorspace", colorspace)?
+}
+pub fn MatGraph.image_tex_id(g: MatGraph, img: Image, colorspace: str) -> ShaderNode needs { Baku } fails { BaError } {
+    g.node("image_texture")?.image_id(img)?.text("colorspace", colorspace)?
+}
+
+priv fn mat_set_param(m: Mat, param: u32, value: f32) -> Mat needs { Baku } fails { BaError } {
+    expect_ok(Baku.material_set_float(m.scene.handle, m.id, param, value))?
+    m
+}
+priv fn mat_get_param(m: Mat, param: u32) -> f32 needs { Baku } fails { BaError } {
+    let value = 0.0f32
+    expect_ok(Baku.material_get_float(m.scene.handle, m.id, param, mut value))?
+    value
+}
+priv fn mat_set_rgba(m: Mat, param: u32, r: f32, g: f32, b: f32, a: f32) -> Mat needs { Baku } fails { BaError } {
+    expect_ok(Baku.material_set_color(m.scene.handle, m.id, param, r, g, b, a))?
+    m
+}
+
+/// Read the material's name.
+pub fn Mat.name(m: Mat) -> str needs { Baku } fails { BaError } {
+    let buf: Vec<u8> = []
+    let n = 0u64
+    let st = Baku.material_name(m.scene.handle, m.id, mut std.Vec.view_of_mut(mut buf), mut n)
+    if st == BA_BUFFER_TOO_SMALL {
+        buf = Vec.filled(n, 0u8)
+        expect_ok(Baku.material_name(m.scene.handle, m.id, mut std.Vec.view_of_mut(mut buf), mut n))?
+    } else {
+        expect_ok(st)?
+    }
+    buf.truncate(n)
+    read_utf8_from_buf(buf, n)?
+}
+/// Set the Principled BSDF base color in place with opaque alpha.
+pub fn Mat.set_base_color(m: Mat, r: f32, g: f32, b: f32) -> Mat needs { Baku } fails { BaError } {
+    m.set_base_color_rgba(r, g, b, 1.0f32)?
+}
+/// Set the Principled BSDF base color and alpha in place.
+pub fn Mat.set_base_color_rgba(m: Mat, r: f32, g: f32, b: f32, a: f32) -> Mat needs { Baku } fails { BaError } {
+    mat_set_rgba(m, BA_MAT_BASE_COLOR, r, g, b, a)?
+}
+/// Read the Principled BSDF base color RGBA in place.
+pub fn Mat.get_base_color(m: Mat) -> [f32; 4] needs { Baku } fails { BaError } {
+    let rgba: [f32; 4] = [0.0f32, 0.0f32, 0.0f32, 0.0f32]
+    expect_ok(Baku.material_get_color(m.scene.handle, m.id, BA_MAT_BASE_COLOR, mut rgba))?
+    rgba
+}
+/// Set the Principled BSDF roughness in place.
+pub fn Mat.set_roughness(m: Mat, value: f32) -> Mat needs { Baku } fails { BaError } {
+    mat_set_param(m, BA_MAT_ROUGHNESS, value)?
+}
+/// Read the Principled BSDF roughness in place.
+pub fn Mat.get_roughness(m: Mat) -> f32 needs { Baku } fails { BaError } {
+    mat_get_param(m, BA_MAT_ROUGHNESS)?
+}
+/// Set the Principled BSDF metallic factor in place.
+pub fn Mat.set_metallic(m: Mat, value: f32) -> Mat needs { Baku } fails { BaError } {
+    mat_set_param(m, BA_MAT_METALLIC, value)?
+}
+/// Read the Principled BSDF metallic factor in place.
+pub fn Mat.get_metallic(m: Mat) -> f32 needs { Baku } fails { BaError } {
+    mat_get_param(m, BA_MAT_METALLIC)?
+}
+/// Set the Principled BSDF emission color and strength in place.
+pub fn Mat.set_emission(m: Mat, r: f32, g: f32, b: f32, strength: f32) -> Mat needs { Baku } fails { BaError } {
+    m.set_emission_color(r, g, b)?.set_emission_strength(strength)?
+}
+/// Set the Principled BSDF emission color in place.
+pub fn Mat.set_emission_color(m: Mat, r: f32, g: f32, b: f32) -> Mat needs { Baku } fails { BaError } {
+    mat_set_rgba(m, BA_MAT_EMISSION_COLOR, r, g, b, 1.0f32)?
+}
+/// Set the Principled BSDF emission strength in place.
+pub fn Mat.set_emission_strength(m: Mat, strength: f32) -> Mat needs { Baku } fails { BaError } {
+    mat_set_param(m, BA_MAT_EMISSION_STRENGTH, strength)?
+}
+/// Set the Principled BSDF IOR in place.
+pub fn Mat.set_ior(m: Mat, value: f32) -> Mat needs { Baku } fails { BaError } {
+    mat_set_param(m, BA_MAT_IOR, value)?
+}
+/// Set the Principled BSDF subsurface weight in place.
+pub fn Mat.set_subsurface(m: Mat, value: f32) -> Mat needs { Baku } fails { BaError } {
+    mat_set_param(m, BA_MAT_SUBSURFACE, value)?
+}
+/// Set the Principled BSDF subsurface scale in place.
+pub fn Mat.set_subsurface_scale(m: Mat, value: f32) -> Mat needs { Baku } fails { BaError } {
+    mat_set_param(m, BA_MAT_SUBSURFACE_SCALE, value)?
+}
+/// Set the Principled BSDF alpha in place.
+pub fn Mat.set_alpha(m: Mat, value: f32) -> Mat needs { Baku } fails { BaError } {
+    mat_set_param(m, BA_MAT_ALPHA, value)?
+}
+/// Set the Principled BSDF specular level in place.
+pub fn Mat.set_specular(m: Mat, value: f32) -> Mat needs { Baku } fails { BaError } {
+    mat_set_param(m, BA_MAT_SPECULAR, value)?
+}
+/// Set the Principled BSDF coat weight in place.
+pub fn Mat.set_coat(m: Mat, value: f32) -> Mat needs { Baku } fails { BaError } {
+    mat_set_param(m, BA_MAT_COAT, value)?
+}
+/// Set the Principled BSDF coat roughness in place.
+pub fn Mat.set_coat_roughness(m: Mat, value: f32) -> Mat needs { Baku } fails { BaError } {
+    mat_set_param(m, BA_MAT_COAT_ROUGHNESS, value)?
+}
+/// Set the Principled BSDF transmission weight in place.
+pub fn Mat.set_transmission(m: Mat, value: f32) -> Mat needs { Baku } fails { BaError } {
+    mat_set_param(m, BA_MAT_TRANSMISSION, value)?
+}
+/// Set the Principled BSDF sheen weight in place.
+pub fn Mat.set_sheen(m: Mat, value: f32) -> Mat needs { Baku } fails { BaError } {
+    mat_set_param(m, BA_MAT_SHEEN, value)?
+}
+/// Set the Principled BSDF anisotropic factor in place.
+pub fn Mat.set_anisotropic(m: Mat, value: f32) -> Mat needs { Baku } fails { BaError } {
+    mat_set_param(m, BA_MAT_ANISOTROPIC, value)?
+}
+
+/// Procedural grime between a base color and a grime color, with roughness and micro-pitting.
+pub fn MatGraph.make_grime(g: MatGraph, base_rgb: [f32; 3], grime_rgb: [f32; 3], amount: f32, scale: f32) -> MatGraph needs { Baku } fails { BaError } {
+    let grain = g.noise(scale, 8.0f32, 0.62f32)?
+    let mask = g.map_range(0.35f32, 0.68f32, 0.0f32, 1.0f32, true)?.input("value", grain, "fac")?
+    let weight = g.math("MULTIPLY")?.float("value1", amount)?.input("value2", mask, "result")?
+    let color = g.mix_color("MIX", 0.0f32)?.vec("color1", base_rgb)?.vec("color2", grime_rgb)?.input("fac", weight, "value")?
+    let rough = g.map_range(0.35f32, 0.68f32, 0.42f32, 0.86f32, true)?.input("value", grain, "fac")?
+    let pits = g.bump(0.28f32, 0.015f32)?.input("height", grain, "fac")?
+    let bsdf = g.bsdf().input("base_color", color, "result")?.input("roughness", rough, "result")?.input("normal", pits, "normal")?
+    g.surface(bsdf, "BSDF")?
+}
+/// Metallic wear driven by grazing-angle edges and noise breakup.
+pub fn MatGraph.make_worn_metal(g: MatGraph, base_rgb: [f32; 3], edge_rgb: [f32; 3], roughness: f32, wear: f32, scale: f32) -> MatGraph needs { Baku } fails { BaError } {
+    let grain = g.noise(scale, 8.0f32, 0.62f32)?
+    let facing = g.layer_weight(0.5f32)?
+    let edge = g.map_range(0.42f32, 0.86f32, 0.0f32, 1.0f32, true)?.input("value", facing, "fresnel")?
+    let breakup = g.map_range(0.35f32, 0.7f32, 0.35f32, 1.0f32, true)?.input("value", grain, "fac")?
+    let edge_wear = g.math("MULTIPLY")?.input("value1", edge, "result")?.input("value2", breakup, "result")?
+    let wear_amount = g.math("MULTIPLY")?.float("value1", wear)?.input("value2", edge_wear, "value")?
+    let color = g.mix_color("MIX", 0.0f32)?.vec("color1", base_rgb)?.vec("color2", edge_rgb)?.input("fac", wear_amount, "value")?
+    let rough_var = g.map_range(0.35f32, 0.7f32, 0.0f32, 0.28f32, true)?.input("value", grain, "fac")?
+    let rough = g.math("ADD")?.float("value1", roughness)?.input("value2", rough_var, "result")?
+    let pits = g.bump(0.22f32, 0.012f32)?.input("height", grain, "fac")?
+    let bsdf = g.bsdf().float("metallic", 1.0f32)?.input("base_color", color, "result")?.input("roughness", rough, "value")?.input("normal", pits, "normal")?
+    g.surface(bsdf, "BSDF")?
+}
+/// Glass surface with tinted color, IOR and roughness.
+pub fn MatGraph.make_glass(g: MatGraph, tint_rgb: [f32; 3], ior: f32, roughness: f32) -> MatGraph needs { Baku } fails { BaError } {
+    let glass = g.glass(ior, roughness)?.vec("color", tint_rgb)?
+    g.surface(glass, "BSDF")?
+}
+/// Pure emission surface with color and strength.
+pub fn MatGraph.make_emissive(g: MatGraph, rgb: [f32; 3], strength: f32) -> MatGraph needs { Baku } fails { BaError } {
+    let em = g.emission(rgb, strength)?
+    g.surface(em, "Emission")?
+}
+/// Layered weathering: upward-facing dust and crevice dirt over a base color.
+pub fn MatGraph.make_weathering(g: MatGraph, base_rgb: [f32; 3], dust_rgb: [f32; 3], dirt_rgb: [f32; 3], amount: f32, scale: f32) -> MatGraph needs { Baku } fails { BaError } {
+    let grain = g.noise(scale, 9.0f32, 0.68f32)?
+    let geo = g.geometry()?
+    let up = g.vector_math("DOT_PRODUCT")?.input("vector1", geo, "normal")?.vec("vector2", [0.0f32, 0.0f32, 1.0f32])?
+    let dust_side = g.map_range(0.35f32, 0.85f32, 0.0f32, 1.0f32, true)?.input("value", up, "value")?
+    let ao = g.ao(0.2f32, 4i32)?
+    let dirt_crevice = g.map_range(0.25f32, 0.9f32, 1.0f32, 0.0f32, true)?.input("value", ao, "ao")?
+    let breakup = g.map_range(0.3f32, 0.7f32, 0.35f32, 1.0f32, true)?.input("value", grain, "fac")?
+    let dust_raw = g.math("MULTIPLY")?.input("value1", dust_side, "result")?.input("value2", breakup, "result")?
+    let dust = g.math("MULTIPLY")?.float("value1", amount)?.input("value2", dust_raw, "value")?
+    let dirt_raw = g.math("MULTIPLY")?.input("value1", dirt_crevice, "result")?.input("value2", breakup, "result")?
+    let dirt = g.math("MULTIPLY")?.float("value1", amount)?.input("value2", dirt_raw, "value")?
+    let dirt_mix = g.mix_color("MIX", 0.0f32)?.vec("color1", base_rgb)?.vec("color2", dirt_rgb)?.input("fac", dirt, "value")?
+    let color = g.mix_color("MIX", 0.0f32)?.vec("color2", dust_rgb)?.input("color1", dirt_mix, "result")?.input("fac", dust, "value")?
+    let rough = g.map_range(0.3f32, 0.7f32, 0.55f32, 0.95f32, true)?.input("value", grain, "fac")?
+    let pits = g.bump(0.3f32, 0.02f32)?.input("height", grain, "fac")?
+    let bsdf = g.bsdf().input("base_color", color, "result")?.input("roughness", rough, "result")?.input("normal", pits, "normal")?
+    g.surface(bsdf, "BSDF")?
+}
+/// Emissive interior window texture with tinted color and depth-driven relief.
+pub fn MatGraph.make_parallax_window(g: MatGraph, interior_path: str, depth: f32, tint_rgb: [f32; 3], emission_strength: f32) -> MatGraph needs { Baku } fails { BaError } {
+    let interior = g.image_tex(interior_path, "sRGB")?
+    let tinted = g.mix_color("MULTIPLY", 1.0f32)?.vec("color2", tint_rgb)?.input("color1", interior, "color")?
+    let relief = g.node("rgb_to_bw")?.input("color", interior, "color")?
+    let parallax = g.bump(1.0f32, depth)?.input("height", relief, "val")?
+    let bsdf = g.bsdf().input("base_color", tinted, "result")?.input("emission_color", tinted, "result")?.float("emission_strength", emission_strength)?.input("normal", parallax, "normal")?
+    g.surface(bsdf, "BSDF")?
+}

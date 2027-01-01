@@ -1,0 +1,241 @@
+namespace baku
+
+priv fn run_farm_smoke() -> u8 needs { Baku, BakuFarm, std.Unsafe } fails { BaError } {
+    // Verify exact C ABI struct sizes match include/baku.h on 64-bit targets.
+    if std.mem.size_of<BaBytes>() != 24u64 { return 20u8 }
+    if std.mem.size_of<BaHash32>() != 32u64 { return 21u8 }
+    if std.mem.size_of<BaFarmHomeConfig>() != 64u64 { return 22u8 }
+    if std.mem.size_of<BaFarmWorkerConfig>() != 72u64 { return 23u8 }
+    if std.mem.size_of<BaFarmEndpointInfo>() != 128u64 { return 24u8 }
+    if std.mem.size_of<BaFarmPeer>() != 152u64 { return 25u8 }
+    if std.mem.size_of<BaFarmWatchEvent>() != 88u64 { return 26u8 }
+    if std.mem.size_of<BaFarmSceneDesc>() != 160u64 { return 27u8 }
+    if std.mem.size_of<BaFarmJobStatus>() != 72u64 { return 28u8 }
+    if std.mem.size_of<BaFarmFrameEvent>() != 112u64 { return 29u8 }
+    if std.mem.size_of<BaFarmCloudPod>() != 112u64 { return 30u8 }
+    if std.mem.size_of<BaFarmCloudScaleDesc>() != 80u64 { return 31u8 }
+
+    let home_cfg = default_home_config()
+    home_cfg.loopback_only = 1u8
+    home_cfg.device = BA_FARM_DEVICE_CPU
+    let home: u64 = farm_start_home(home_cfg)?
+
+    let info = farm_endpoint_info(home)?
+    if info.node_id_hex.len != 64u64 || info.bound_port == 0u16 {
+        farm_free(home)?
+        return 32u8
+    }
+
+    let watch: u64 = farm_watch_open(home)?
+    let fd: i64 = farm_watch_fd(watch)?
+    if fd < 0i64 {
+        farm_watch_close(watch)?
+        farm_free(home)?
+        return 33u8
+    }
+    let idle_ev = farm_watch_poll(watch, 0i64)?
+    if idle_ev.kind != BA_FARM_EVENT_NONE {
+        farm_watch_close(watch)?
+        farm_free(home)?
+        return 34u8
+    }
+
+    let w_cfg = default_worker_config()
+    w_cfg.home_farm = home
+    w_cfg.loopback_only = 1u8
+    w_cfg.hostname = cstr_ptr(c"blood-worker-1")
+    let worker: u64 = farm_start_worker(w_cfg)?
+
+    let join_ev = farm_watch_poll(watch, 5000i64)?
+    if join_ev.kind != BA_FARM_EVENT_PEER_JOINED && join_ev.kind != BA_FARM_EVENT_PEER_STATE_CHANGED {
+        farm_watch_close(watch)?
+        farm_free(worker)?
+        farm_free(home)?
+        return 35u8
+    }
+
+    let roster = farm_peers(home)?
+    if roster.len() < 2u64 {
+        farm_watch_close(watch)?
+        farm_free(worker)?
+        farm_free(home)?
+        return 36u8
+    }
+
+    // Stage a 5 MiB binary payload in Home CAS and pull/verify it on Worker across QUIC mesh!
+    let blob_len: u64 = 5u64 * 1024u64 * 1024u64 + 37u64
+    let payload = std.Vec.with_capacity<u8>(blob_len)
+    let idx: u64 = 0u64
+    while idx < blob_len {
+        payload.push(((idx * 131u64 + 17u64) & 255u64).to_u8())
+        idx = idx + 1u64
+    }
+    let digest: BaHash32 = farm_cas_put(home, payload.view_of())?
+    if !farm_cas_has(home, digest)? {
+        farm_watch_close(watch)?
+        farm_free(worker)?
+        farm_free(home)?
+        return 37u8
+    }
+    if !farm_cas_has(worker, digest)? {
+        farm_watch_close(watch)?
+        farm_free(worker)?
+        farm_free(home)?
+        return 38u8
+    }
+    let fetched = farm_cas_get(worker, digest)?
+    if fetched.len() != blob_len {
+        farm_watch_close(watch)?
+        farm_free(worker)?
+        farm_free(home)?
+        return 39u8
+    }
+    let check_idx: u64 = 0u64
+    while check_idx < blob_len {
+        if fetched[check_idx] != payload[check_idx] {
+            farm_watch_close(watch)?
+            farm_free(worker)?
+            farm_free(home)?
+            return 40u8
+        }
+        check_idx = check_idx + 4093u64
+    }
+
+    farm_watch_close(watch)?
+    farm_shutdown(worker)?
+    farm_free(worker)?
+    farm_shutdown(home)?
+    farm_free(home)?
+
+    let after_free: i32 = try {
+        farm_free(home)?
+        BA_OK
+    } catch {
+        BaError { status } => status
+    }
+    if after_free != BA_INVALID_HANDLE { return 41u8 }
+    0u8
+}
+
+fn run() -> u8 needs { Baku, BakuFarm, std.Unsafe } fails { BaError } {
+    let scene: u64 = scene_new()?
+    let vertices: [f32; 9] = [-1.0, -1.0, 0.0, 1.0, -1.0, 0.0, 0.0, 1.0, 0.0]
+    let faces: [u32; 3] = [0u32, 1u32, 2u32]
+    let id: u32 = scene_add_mesh(scene, c"Triangle", vertices, faces)?
+    if id != 0u32 { return 2u8 }
+    let trs: [f32; 9] = [0.25, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0]
+    scene_set_transform(scene, id, trs)?
+    let matrix: [f32; 16] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.1, 1.0]
+    geonodes_eval(scene, id, matrix, 1u32)?
+    scene_save_blend(scene, c"smoke.blend")?
+    scene_free(scene)?
+    let bad_free: i32 = try {
+        scene_free(scene)?
+        BA_OK
+    } catch {
+        BaError { status } => status
+    }
+    if bad_free != BA_INVALID_HANDLE { return 3u8 }
+    let msg = last_error()
+    if std.ffi.CStr.len(msg) == 0u64 { return 4u8 }
+    let reopened: u64 = scene_open_blend(c"smoke.blend")?
+    let bad_anim: i32 = try {
+        anim_eval_frame(reopened, c"", 30.0)?
+        BA_OK
+    } catch {
+        BaError { status } => status
+    }
+    if bad_anim != BA_INVALID_ARGUMENT { return 5u8 }
+    scene_export_bsg1(reopened, c"smoke.bsg", c"smoke.bin", 64u32, 64u32, 4u32)?
+    scene_free(reopened)?
+
+    let p0 = BaProp { x_offset_m: -0.6, aft_m: 0.2, radius_m: 0.22, immersion: 1.0 }
+    let p1 = BaProp { x_offset_m: 0.6, aft_m: 0.2, radius_m: 0.22, immersion: 0.8 }
+    let cfg = BaWakeConfig {
+        width: 64u32
+        height: 128u32
+        v_boat_m_s: 9.0
+        beam_m: 2.5
+        length_m: 7.0
+        meters_per_px: 0.125
+        transom_px: [32.0, 4.0]
+        prop_count: 2u32
+        props: [p0, p1]
+    }
+    let sim: u64 = fluid_create(cfg)?
+    fluid_step_ns(sim, 250000000u64)?
+    let pass: u32 = 0u32
+    while pass <= BA_NORMAL {
+        let n: u64 = fluid_mask_len(sim, pass)?
+        let lanes: u64 = 1u64
+        if pass == BA_NORMAL { lanes = 3u64 }
+        let expected: u64 = 64u64 * 128u64 * lanes
+        if n != expected { return 6u8 }
+        let buf = std.Vec.with_capacity<f32>(n)
+        let i: u64 = 0u64
+        while i < n {
+            buf.push(0.0)
+            i = i + 1u64
+        }
+        let data: [f32] = std.Vec.view_of_mut(mut buf)
+        let got: u64 = fluid_read_mask(sim, pass, mut data)?
+        if got != n { return 7u8 }
+        let j: u64 = 0u64
+        while j < n {
+            if !std.f32.is_finite(data[j]) { return 8u8 }
+            j = j + 1u64
+        }
+        pass = pass + 1u32
+    }
+    fluid_free(sim)?
+    let bad_fluid: i32 = try {
+        fluid_free(sim)?
+        BA_OK
+    } catch {
+        BaError { status } => status
+    }
+    if bad_fluid != BA_INVALID_HANDLE { return 9u8 }
+    let msg2 = last_error()
+    if std.ffi.CStr.len(msg2) == 0u64 { return 10u8 }
+    let k: u64 = 0u64
+    while k < 4u64 {
+        let tmp: u64 = fluid_create(cfg)?
+        fluid_step_ns(tmp, k * 16666667u64)?
+        fluid_free(tmp)?
+        k = k + 1u64
+    }
+    let bad_render: i32 = try {
+        render_bsg1(c"worker", c"smoke.bsg", c"smoke.bin", c"beauty.exr", c"GPU", Option.None)?
+        BA_OK
+    } catch {
+        BaError { status } => status
+    }
+    if bad_render != BA_INVALID_ARGUMENT { return 11u8 }
+    // The SDK ships its worker: c"" finds it. A source build without one
+    // reports BA_IO.
+    let rendered: i32 = try {
+        render_bsg1(c"", c"smoke.bsg", c"smoke.bin", c"beauty.exr", c"CPU", Option.None)?
+        BA_OK
+    } catch {
+        BaError { status } => status
+    }
+    if rendered != BA_OK && rendered != BA_IO { return 12u8 }
+
+    run_farm_smoke()?
+}
+
+pub fn main() -> u8 {
+    provide { Baku, BakuFarm, std.Unsafe } {
+        try {
+            run()?
+        } catch {
+            BaError { status } => {
+                if status >= 0i32 && status < 100i32 {
+                    100u8 + status.to_u8()
+                } else {
+                    250u8
+                }
+            }
+        }
+    }
+}

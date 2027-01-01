@@ -1,0 +1,23 @@
+1
+00:00:00,000 --> 00:00:03,000
+Godly Frames turns source files into deterministic animation.
+
+2
+00:00:03,000 --> 00:00:06,000
+Install, test, and inspect the local renderer with npm.
+
+3
+00:00:06,000 --> 00:00:09,000
+Render a scene still from the included examples.
+
+4
+00:00:09,000 --> 00:00:12,000
+Capture a seekable HTML composition as numbered PNG frames.
+
+5
+00:00:12,000 --> 00:00:15,000
+Connect an agent through HTTP or MCP and download the artifact.
+
+6
+00:00:15,000 --> 00:00:18,000
+Share your output while preserving open-source and third-party notices.

@@ -1,0 +1,35 @@
+{
+  "name": "godly-frames",
+  "version": "1.0.0",
+  "description": "Godly Frames — deterministic, CPU-first, scientifically grounded procedural 3D animation studio",
+  "type": "module",
+  "license": "MIT",
+  "private": false,
+  "engines": { "node": ">=20" },
+  "bin": { "godly": "./src/cli/godly.mjs", "godly-agent": "./src/cli/agent.mjs" },
+  "exports": {
+    ".": "./src/index.js",
+    "./core": "./src/core/index.js",
+    "./bio": "./src/bio/index.js",
+    "./phys": "./src/phys/index.js",
+    "./render": "./src/render/index.js",
+    "./director": "./src/director/index.js",
+    "./adapters": "./src/adapters/index.js",
+    "./agent": "./src/agent/index.js"
+  },
+  "scripts": {
+    "still": "node src/cli/godly.mjs still",
+    "render": "node src/cli/godly.mjs render",
+    "check": "node src/cli/godly.mjs check",
+    "doctor": "node src/cli/godly.mjs doctor",
+    "preview": "node src/cli/serve.mjs . 8080",
+    "agent:http": "node src/cli/agent.mjs http",
+    "agent:mcp": "node src/cli/agent.mjs mcp",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {},
+  "optionalDependencies": {
+    "playwright": "^1.50.0"
+  },
+  "files": ["src", "examples", "docs", "integrations", "vendor", "00-START-HERE.md", "MANIFEST.json", "README.md", "LICENSE", "THIRD_PARTY.md"]
+}

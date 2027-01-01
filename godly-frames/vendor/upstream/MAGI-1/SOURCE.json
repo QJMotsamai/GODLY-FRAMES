@@ -1,0 +1,6 @@
+{
+  "repository": "https://github.com/SandAI-org/MAGI-1",
+  "commit": "0fcefdef8ce2df37a3b8890979433c06eb003328",
+  "license": "Apache-2.0",
+  "snapshot": "source/docs; large media and model weights excluded"
+}

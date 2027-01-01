@@ -1,0 +1,6 @@
+{
+  "repository": "https://github.com/f/face-3d-skill",
+  "commit": "f2d8aeb45880bd6db8da3d07c8a6f8607aa48f6a",
+  "license": "MIT",
+  "snapshot": "source/docs; large media and model weights excluded"
+}

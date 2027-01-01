@@ -1,0 +1,12 @@
+target/
+proof_out/
+demo_out/
+dist/
+build/
+out/
+bench_out/
+*.blend1
+/tmp/
+.tear-failures/
+node_modules/
+.blood/

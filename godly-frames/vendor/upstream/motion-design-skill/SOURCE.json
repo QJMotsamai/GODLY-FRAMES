@@ -1,0 +1,6 @@
+{
+  "repository": "https://github.com/lottiefiles/motion-design-skill",
+  "commit": "d77a9fc8cb371cab1ba5420df5bfd232cd14c9bb",
+  "license": "MIT",
+  "snapshot": "source/docs; large media and model weights excluded"
+}

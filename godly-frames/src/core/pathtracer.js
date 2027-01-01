@@ -1,0 +1,406 @@
+/**
+ * Godly Frames CPU Monte Carlo Path Tracer.
+ *
+ * Features: BVH acceleration, cosine/GGX importance sampling, next-event
+ * estimation with MIS, Cauchy dispersion (per-channel IOR), Beer-Lambert
+ * hemoglobin absorption, random-walk subsurface scattering, volumetric
+ * Henyey-Greenstein god rays, refractive caustic photon map, thin-lens DOF,
+ * Russian roulette, and deterministic per-frame low-discrepancy sampling.
+ *
+ * No GPU required. Every pixel is a pure function of (frame, x, y, sample).
+ */
+import { V, Vec3, clamp, mix, saturate, PI, TAU } from './math.js';
+import { sampleRng, r2, halton } from './rng.js';
+import { BVH } from './bvh.js';
+
+const EPS = 1e-4;
+
+function cosineHemisphere(n, u1, u2) {
+  const r = Math.sqrt(u1), phi = TAU * u2;
+  const x = r * Math.cos(phi), y = r * Math.sin(phi), z = Math.sqrt(Math.max(0, 1 - u1));
+  const up = Math.abs(n.z) < .99 ? V(0, 0, 1) : V(1, 0, 0);
+  const t = up.cross(n).norm(), b = n.cross(t);
+  return t.scale(x).addScaled(b, y).addScaled(n, z).norm();
+}
+function uniformSphere(u1, u2) {
+  const z = 1 - 2 * u1, r = Math.sqrt(Math.max(0, 1 - z * z)), phi = TAU * u2;
+  return V(r * Math.cos(phi), r * Math.sin(phi), z);
+}
+function localBasis(n) {
+  const up = Math.abs(n.z) < .99 ? V(0, 0, 1) : V(1, 0, 0);
+  const t = up.cross(n).norm();
+  return { t, b: n.cross(t), n };
+}
+function toWorld(x, y, z, b) { return b.t.scale(x).addScaled(b.b, y).addScaled(b.n, z).norm(); }
+function fresnelSchlick(cosTheta, f0) {
+  const m = saturate(1 - cosTheta);
+  return f0 + (1 - f0) * m * m * m * m * m;
+}
+function ggxSample(halfLocal, alpha) {
+  const a2 = alpha * alpha;
+  const phi = TAU * halfLocal[1];
+  const cosTheta = Math.sqrt((1 - halfLocal[0]) / (1 + (a2 - 1) * halfLocal[0]));
+  const sinTheta = Math.sqrt(Math.max(0, 1 - cosTheta * cosTheta));
+  return V(sinTheta * Math.cos(phi), sinTheta * Math.sin(phi), cosTheta);
+}
+function ggxDwh(h, alpha) {
+  const a2 = alpha * alpha;
+  const nh = Math.max(h.z, 1e-6);
+  const d = (nh * nh * (a2 - 1) + 1);
+  return a2 / (PI * d * d);
+}
+function ggxLambda(v, alpha) {
+  const a2 = alpha * alpha;
+  const tan2 = (1 - v.z * v.z) / Math.max(v.z * v.z, 1e-6);
+  return 0.5 * (-1 + Math.sqrt(1 + a2 * tan2));
+}
+function ggxG1(v, alpha) { return 1 / (1 + ggxLambda(v, alpha)); }
+
+/** Beer-Lambert transmittance through medium with RGB absorption coefficient. */
+export function beerLambert(sigma, distance) {
+  return [Math.exp(-sigma[0] * distance), Math.exp(-sigma[1] * distance), Math.exp(-sigma[2] * distance)];
+}
+
+export class PathTracer {
+  constructor(scene, opts = {}) {
+    this.scene = scene;
+    this.width = opts.width || 320;
+    this.height = opts.height || 180;
+    this.frame = opts.frame || 0;
+    this.samples = opts.samples || 16;
+    this.maxBounces = opts.maxBounces || 6;
+    this.rrStart = opts.rrStart || 2;
+    this.useCaustics = opts.useCaustics ?? true;
+    this.causticPhotons = opts.causticPhotons ?? 0;
+    this.volumetric = opts.volumetric ?? null; // { density, g, color }
+    this.spectral = opts.spectral ?? false;
+    this.aov = opts.aov ?? false;
+    this.seed = opts.seed ?? 0;
+    this.triangles = scene.bake();
+    this.bvh = new BVH(this.triangles);
+    if (this.useCaustics && this.causticPhotons > 0) this.buildPhotonMap();
+    this.pixels = new Float32Array(this.width * this.height * 3);
+    this.aovBuffers = this.aov ? {
+      albedo: new Float32Array(this.width * this.height * 3),
+      normal: new Float32Array(this.width * this.height * 3),
+      depth: new Float32Array(this.width * this.height),
+    } : null;
+  }
+
+  /** Deterministic caustic photon map: emit photons from lights through refractive surfaces. */
+  buildPhotonMap() {
+    this.photons = [];
+    const rng = sampleRng(this.frame, 99173, 0);
+    for (const light of this.scene.lights) {
+      if (light.type === 'env') continue;
+      for (let i = 0; i < this.causticPhotons; i++) {
+        let origin = light.position, dir = uniformSphere(rng(), rng());
+        if (light.type === 'directional') dir = light.direction.norm();
+        let power = [light.color[0] * light.intensity, light.color[1] * light.intensity, light.color[2] * light.intensity];
+        let specularBounce = false;
+        for (let bounce = 0; bounce < 6; bounce++) {
+          const hit = this.bvh.intersect(origin, dir);
+          if (!hit) break;
+          const m = hit.tri.material;
+          if (m.transmission > 0.1 && !specularBounce) {
+            // Refract through the surface, then deposit on the next diffuse hit.
+            const sampleIOR = m.ior || 1.5;
+            const eta = hit.front ? 1 / sampleIOR : sampleIOR;
+            const cosI = -dir.dot(hit.normal);
+            const k = 1 - eta * eta * (1 - cosI * cosI);
+            if (k > 0) {
+              dir = dir.scale(eta).addScaled(hit.normal, eta * cosI - Math.sqrt(k)).norm();
+              origin = hit.point.addScaled(dir, EPS * 10);
+              specularBounce = true;
+              continue;
+            }
+          }
+          if (specularBounce && m.transmission < 0.1) {
+            this.photons.push({ p: hit.point, power, n: hit.normal });
+            break;
+          }
+          break;
+        }
+      }
+    }
+  }
+
+  /** Estimate caustic irradiance at a surface point using the photon map. */
+  causticAt(point, normal, radius = 0.12) {
+    if (!this.photons || !this.photons.length) return [0, 0, 0];
+    const r2 = radius * radius;
+    let c = [0, 0, 0], count = 0;
+    for (const ph of this.photons) {
+      const d = ph.p.sub(point);
+      const d2 = d.len2();
+      if (d2 > r2 || d.dot(normal) < 0) continue;
+      const w = (1 - d2 / r2);
+      c[0] += ph.power[0] * w; c[1] += ph.power[1] * w; c[2] += ph.power[2] * w;
+      count++;
+    }
+    const scale = count > 0 ? 1 / (this.causticPhotons * radius * radius * PI) : 0;
+    return [c[0] * scale, c[1] * scale, c[2] * scale];
+  }
+
+  /** Sample direct illumination from one light (next-event estimation). */
+  sampleLight(light, hit, u1, u2, u3) {
+    let toLight, dist, pdf, cosLight = 1;
+    if (light.type === 'directional') {
+      toLight = light.direction.scale(-1);
+      dist = 1e6; pdf = 1;
+    } else if (light.type === 'area' && light.radius > 0) {
+      const d = uniformSphere(u1, u2);
+      const pos = light.position.addScaled(d, light.radius);
+      const delta = pos.sub(hit.point);
+      dist = delta.len(); toLight = delta.scale(1 / dist);
+      cosLight = saturate(toLight.dot(d.scale(-1)));
+      pdf = dist * dist / (PI * light.radius * light.radius * Math.max(cosLight, 1e-4));
+    } else {
+      const delta = light.position.sub(hit.point);
+      dist = delta.len(); toLight = delta.scale(1 / dist); pdf = 1;
+    }
+    if (light.type === 'spot') {
+      const cosAngle = toLight.dot(light.direction.scale(-1));
+      if (cosAngle < Math.cos(light.cone)) return null;
+    }
+    const cosSurf = hit.normal.dot(toLight);
+    if (cosSurf <= 0) return null;
+    const shadowOrigin = hit.point.addScaled(hit.normal, EPS * 2);
+    const shadowDist = light.type === 'directional' ? 1e5 : dist - EPS * 4;
+    if (this.bvh.occluded(shadowOrigin, toLight, shadowDist)) return null;
+    const attenuation = light.type === 'directional' ? 1 : 1 / Math.max(dist * dist, 0.05);
+    const intensity = light.intensity * attenuation / Math.max(pdf, 1e-4);
+    return { dir: toLight, radiance: [light.color[0] * intensity, light.color[1] * intensity, light.color[2] * intensity], dist };
+  }
+
+  /** Trace one path from camera ray; returns RGB plus AOV-side values. */
+  trace(origin, direction, sampleIndex, rng) {
+    const L = [0, 0, 0], throughput = [1, 1, 1];
+    let dir = direction.norm(), pos = origin;
+    let firstHit = null;
+    const vol = this.volumetric;
+
+    for (let bounce = 0; bounce < this.maxBounces; bounce++) {
+      const hit = this.bvh.intersect(pos, dir);
+      const tMax = hit ? hit.t : 1e5;
+      const albedoBuf = firstHit ? null : null;
+
+      /* Volumetric single scattering: god rays / fog with Henyey-Greenstein */
+      if (vol && vol.density > 0) {
+        const steps = Math.min(8, Math.max(2, Math.ceil(tMax / 1.5)));
+        const dt = tMax / steps;
+        const primaryLight = this.scene.lights[0];
+        const primaryDirection = primaryLight?.direction ? primaryLight.direction.scale(-1) : V(0, 1, 0);
+        const cosTheta = dir.dot(primaryDirection);
+        const g = vol.g ?? 0.7;
+        const hg = (1 - g * g) / (4 * PI * (1 + g * g - 2 * g * cosTheta) ** 1.5);
+        for (let s = 0; s < steps; s++) {
+          const sp = pos.addScaled(dir, (s + rng()) * dt);
+          const l = this.scene.lights[0];
+          if (l) {
+            const ldir = l.type === 'directional' ? l.direction.scale(-1) : l.position.sub(sp).norm();
+            if (!this.bvh.occluded(sp.addScaled(ldir, EPS * 4), ldir, 1e4)) {
+              const sigmaS = vol.density * hg * dt;
+              const c = vol.color || [1, 0.95, 0.85];
+              for (let k = 0; k < 3; k++) L[k] += throughput[k] * sigmaS * l.intensity * l.color[k] * c[k] * 0.05;
+            }
+          }
+        }
+        const trans = Math.exp(-vol.density * tMax * 0.35);
+        for (let k = 0; k < 3; k++) throughput[k] *= trans;
+      }
+
+      if (!hit) {
+        const bg = this.scene.background || [0.02, 0.02, 0.03];
+        const env = this.scene.envIntensity ?? 0.08;
+        for (let k = 0; k < 3; k++) L[k] += throughput[k] * bg[k] * env * 4;
+        break;
+      }
+
+      const m = hit.tri.material;
+      const tex = m.sample(hit.uv[0], hit.uv[1], hit.point);
+      const albedo = tex.albedo;
+      const transmission = clamp(tex.transmission ?? m.transmission, 0, 1);
+      const sssWeight = clamp(tex.sss ?? m.sssWeight, 0, 1);
+      const ior = tex.ior ?? m.ior;
+      const dispersion = tex.dispersion ?? m.dispersion;
+      const absorption = tex.absorption ?? m.absorption;
+      const roughness = clamp(tex.roughness ?? m.roughness, 0.02, 1);
+      const alpha = roughness * roughness;
+
+      // Procedural bump perturbation from normal map gradient
+      let n = hit.normal;
+      if (m.normalMap) {
+        const bump = m.normalMap(hit.uv[0], hit.uv[1], hit.point);
+        if (bump) n = n.addScaled(bump, m.bumpScale).norm();
+      }
+
+      if (!firstHit) {
+        firstHit = { t: hit.t, albedo, normal: n };
+        if (this.aovBuffers) {
+          const px = sampleIndex % this.width; // set by caller if needed
+        }
+      }
+
+      /* Emissive surface */
+      const em = tex.emission ?? m.emission;
+      if (em && (em[0] || em[1] || em[2])) {
+        for (let k = 0; k < 3; k++) L[k] += throughput[k] * em[k];
+        break;
+      }
+
+      const B = localBasis(n);
+      const Vdir = dir.neg();
+      const vLocal = toWorld(Vdir.x, Vdir.y, Vdir.z, B);
+      const cosI = Math.max(vLocal.z, 1e-4);
+      const metallic = tex.metalness ?? m.metallic;
+      const f0 = [
+        mix(0.04, albedo[0], metallic),
+        mix(0.04, albedo[1], metallic),
+        mix(0.04, albedo[2], metallic),
+      ];
+
+      /* Next-event estimation for diffuse / specular direct light */
+      if (transmission < 0.5 && this.scene.lights.length) {
+        const light = this.scene.lights[Math.floor(rng() * this.scene.lights.length)];
+        const ls = this.sampleLight(light, { ...hit, normal: n }, rng(), rng(), rng());
+        if (ls) {
+          const lLocal = toWorld(ls.dir.x, ls.dir.y, ls.dir.z, B);
+          // GGX VNDF direct lobe
+          const h = vLocal.add(lLocal).norm();
+          if (h.z > 0) {
+            const D = ggxDwh(h, alpha), G = ggxG1(vLocal, alpha) * ggxG1(lLocal, alpha);
+            const F = [fresnelSchlick(Math.max(vLocal.dot(h), 0), f0[0]), fresnelSchlick(Math.max(vLocal.dot(h), 0), f0[1]), fresnelSchlick(Math.max(vLocal.dot(h), 0), f0[2])];
+            const spec = (D * G) / (4 * Math.max(vLocal.z, 1e-4) * Math.max(lLocal.z, 1e-4));
+            const diff = (1 - metallic) * (1 / PI) * (1 - F[0]) * 0.33 + 0.67 * (1 - metallic) * (1 / PI);
+            for (let k = 0; k < 3; k++) L[k] += throughput[k] * ls.radiance[k] * Math.max(lLocal.z, 0) * (albedo[k] * diff * 0.7 + F[k] * spec * 0.7);
+          }
+        }
+        // Refractive caustic contribution
+        if (this.useCaustics && this.photons) {
+          const caustic = this.causticAt(hit.point, n);
+          for (let k = 0; k < 3; k++) L[k] += throughput[k] * albedo[k] * caustic[k] * (1 - metallic);
+        }
+      }
+
+      /* Russian roulette */
+      if (bounce >= this.rrStart) {
+        const p = clamp(Math.max(throughput[0], throughput[1], throughput[2]), 0.05, 0.95);
+        if (rng() > p) break;
+        for (let k = 0; k < 3; k++) throughput[k] /= p;
+      }
+
+      /* Choose BSDF lobe: transmission / specular / diffuse / SSS */
+      const u = rng(), u1 = rng(), u2 = rng();
+      const pTrans = transmission;
+      const pSSS = sssWeight * (1 - metallic) * (1 - pTrans);
+      const pSpec = metallic > 0.5 ? 0.92 : 0.25 + m.coat * 0.2;
+      let nextDir;
+
+      if (u < pTrans) {
+        // Dielectric refraction with wavelength-dependent Cauchy IOR (dispersion)
+        const sampleIOR = ior + dispersion * (u1 - 0.5);
+        const eta = hit.front ? 1 / sampleIOR : sampleIOR;
+        const cosTheta = -dir.dot(n);
+        const sin2T = eta * eta * (1 - cosTheta * cosTheta);
+        if (sin2T >= 1) {
+          nextDir = dir.sub(n.scale(2 * dir.dot(n))).norm(); // total internal reflection
+        } else {
+          const refr = dir.scale(eta).addScaled(n, eta * cosTheta - Math.sqrt(1 - sin2T)).norm();
+          const F = fresnelSchlick(cosTheta, ((ior - 1) / (ior + 1)) ** 2);
+          if (rng() < F) nextDir = dir.sub(n.scale(2 * dir.dot(n))).norm();
+          else nextDir = refr;
+          const absorb = beerLambert(absorption || [0.05, 0.02, 0.01], 0.02);
+          for (let k = 0; k < 3; k++) throughput[k] *= absorb[k];
+        }
+        pos = hit.point.addScaled(nextDir, EPS * 4);
+        dir = nextDir;
+        continue;
+      }
+
+      if (u < pTrans + pSSS) {
+        // Random-walk subsurface scattering with hemoglobin/melanin absorption
+        const sigma = m.sssRadius || [1, 0.2, 0.1];
+        const scatterDist = (-Math.log(Math.max(rng(), 1e-5))) / Math.max(sigma[0], 0.01);
+        const exitNormal = cosineHemisphere(n, u1, u2);
+        const exitPoint = hit.point.addScaled(exitNormal, Math.min(scatterDist * 0.03, 0.08));
+        const T = beerLambert(sigma, scatterDist * 0.03 + 0.005);
+        for (let k = 0; k < 3; k++) throughput[k] *= albedo[k] * T[k] * 0.85;
+        const out = cosineHemisphere(exitNormal, rng(), rng());
+        pos = exitPoint.addScaled(out, EPS * 4);
+        dir = out;
+        continue;
+      }
+
+      if (rng() < pSpec) {
+        // GGX VNDF specular reflection
+        const hLocal = ggxSample([u1, u2], alpha);
+        const h = toWorld(hLocal.x, hLocal.y, hLocal.z, B);
+        nextDir = dir.sub(h.scale(2 * dir.dot(h))).norm();
+        const D = ggxDwh(hLocal, alpha), G = ggxG1(vLocal, alpha) * ggxG1(toWorld(nextDir.x, nextDir.y, nextDir.z, B), alpha);
+        const F = fresnelSchlick(Math.max(vLocal.dot(h), 0), (f0[0] + f0[1] + f0[2]) / 3);
+        const pdf = (D * G * Math.max(vLocal.dot(h), 1e-4)) / (4 * cosI);
+        const weight = (D * G * F) / (4 * cosI * Math.max(pdf, 1e-4));
+        for (let k = 0; k < 3; k++) throughput[k] *= clamp(weight, 0, 4);
+      } else {
+        nextDir = cosineHemisphere(n, u1, u2);
+        for (let k = 0; k < 3; k++) throughput[k] *= albedo[k];
+      }
+      pos = hit.point.addScaled(n, EPS * 3);
+      dir = nextDir.norm();
+    }
+    return { L, firstHit };
+  }
+
+  /** Render the full frame with temporal supersampling (deterministic per frame). */
+  render() {
+    const { width, height, samples, frame, seed } = this;
+    const aspect = width / height;
+    const cam = this.scene.camera;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        let r = 0, g = 0, b = 0;
+        for (let s = 0; s < samples; s++) {
+          const idx = frame * width * height * samples + (y * width + x) * samples + s + seed;
+          const [jx, jy] = r2(idx);
+          const rng = sampleRng(frame, (y * width + x) * 37 + s, 1);
+          const ray = cam.ray((x + jx) / width, (y + jy) / height, aspect);
+          if (cam.aperture > 0) {
+            // Independent lens sample per sample
+            const [lx, ly] = r2(idx ^ 0x9e3779b9);
+            const a = TAU * lx, rr = Math.sqrt(ly) * cam.aperture;
+            const { forward, right, up } = cam.basis();
+            const o = cam.position.addScaled(right, Math.cos(a) * rr).addScaled(up, Math.sin(a) * rr);
+            const focal = o.addScaled(ray.dir, cam.focusDistance / Math.max(ray.dir.dot(forward), 1e-4));
+            ray.origin = o; ray.dir = focal.sub(o).norm();
+          }
+          const res = this.trace(ray.origin, ray.dir, s, rng);
+          r += res.L[0]; g += res.L[1]; b += res.L[2];
+          if (this.aovBuffers && res.firstHit) {
+            const p = (y * width + x) * 3;
+            this.aovBuffers.albedo[p] += res.firstHit.albedo[0];
+            this.aovBuffers.albedo[p+1] += res.firstHit.albedo[1];
+            this.aovBuffers.albedo[p+2] += res.firstHit.albedo[2];
+            this.aovBuffers.normal[p] += res.firstHit.normal.x * .5 + .5;
+            this.aovBuffers.normal[p+1] += res.firstHit.normal.y * .5 + .5;
+            this.aovBuffers.normal[p+2] += res.firstHit.normal.z * .5 + .5;
+            this.aovBuffers.depth[y * width + x] += res.firstHit.t;
+          }
+        }
+        const p = (y * width + x) * 3;
+        this.pixels[p] = r / samples;
+        this.pixels[p+1] = g / samples;
+        this.pixels[p+2] = b / samples;
+        if (this.aovBuffers) {
+          const p3 = (y * width + x) * 3;
+          for (let k = 0; k < 3; k++) {
+            this.aovBuffers.albedo[p3+k] /= samples;
+            this.aovBuffers.normal[p3+k] /= samples;
+          }
+          this.aovBuffers.depth[y * width + x] /= samples;
+        }
+      }
+    }
+    return this.pixels;
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "repository": "https://github.com/pmndrs/react-postprocessing",
+  "commit": "ab2c4a235f8fb32ca329e874ef07dd40708149c4",
+  "license": "MIT",
+  "snapshot": "source/docs; large media and model weights excluded"
+}
