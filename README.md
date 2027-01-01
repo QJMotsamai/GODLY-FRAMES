@@ -1,6 +1,8 @@
 # Godly Frames
 
-![Godly Frames repository presentation](docs/assets/godly-frames-cover.png)
+[![Godly Frames animated repository preview](docs/assets/godly-frames-readme-preview.gif)](docs/assets/godly-frames-readme-preview.mp4)
+
+*12-second animated preview · [Watch the 720p MP4](docs/assets/godly-frames-readme-preview.mp4) · [Composition source](examples/readme-motion.html)*
 
 Godly Frames is a code-based, deterministic, CPU-first 3D animation and motion-graphics studio. It combines a JavaScript scene graph, procedural materials and biology, position-based physics, analytical animation, a Monte Carlo path tracer, a z-buffer rasterizer, and optional upstream integrations.
 
@@ -10,13 +12,17 @@ The design rule is simple: **the same frame number produces the same image**. Bu
 
 ## Repository presentation
 
+- [Animated README preview](docs/assets/godly-frames-readme-preview.gif) — 960×540, 12-second looping GIF.
+- [README motion video](docs/assets/godly-frames-readme-preview.mp4) — 1280×720, 24 fps MP4.
+- [Motion composition source](examples/readme-motion.html) — deterministic `window.frame(time)` source.
+- [High-resolution cover](docs/assets/godly-frames-cover.png) — 1920×1080 PNG poster.
 - [High-resolution workflow graphic](docs/assets/godly-frames-workflow.png) — 1920×1080 PNG.
-- [18-second captioned explainer](docs/assets/godly-frames-explainer.mp4) — 1920×1080 MP4.
+- [18-second captioned explainer](docs/assets/godly-frames-explainer.mp4) — a separate quick-start walkthrough in 1920×1080 MP4.
 - [Explainer script and subtitles](docs/EXPLAINER_SCRIPT.md) and [SRT file](docs/assets/godly-frames-explainer.srt).
-- [Hashtag guidance](docs/HASHTAGS.md) for repository and social posts.
+- [Hashtag and GitHub topics guidance](docs/HASHTAGS.md) for repository and social posts.
 - [Asset provenance and licensing](docs/assets/README.md) for the curated media.
 
-The images and explainer are original presentation assets rendered from the included compositions. They are included in the updated `godly-frames-updated.zip` distribution.
+The README preview is an original motion-graphics composition rendered from `examples/readme-motion.html`. The separate 18-second explainer covers installation, rendering, capture, HTTP/MCP, and sharing. All presentation assets are included in this repository.
 
 ## Quick start
 
@@ -173,9 +179,17 @@ Explicitly vendored repositories include:
 
 Baku is included as an additional headless Blender/CPU rendering reference. See `THIRD_PARTY.md` and `docs/REPOS.md` for the complete attribution table. Packaging does not relicense vendored code or remove its notices.
 
-## Hashtags
+## GitHub topics and hashtags
 
-For repository and social posts, use a small relevant set rather than a long generic tag list:
+Recommended **About description**:
+
+> Deterministic, CPU-first 3D animation and motion-graphics studio with procedural rendering, physics, biology, and agent APIs.
+
+Recommended GitHub topics for **Settings → General → Topics**:
+
+`animation`, `3d`, `motion-graphics`, `creative-coding`, `cpu-rendering`, `javascript`, `open-source`.
+
+For social posts and README hashtags, use a small relevant set rather than a long generic tag list:
 
 ```text
 #GodlyFrames #DeterministicAnimation #CPURendering #MotionGraphics #CreativeCoding #OpenSource
@@ -183,6 +197,8 @@ For repository and social posts, use a small relevant set rather than a long gen
 
 Optional context tags: `#3DAnimation`, `#AgentAI`, and `#FrameByFrame`.
 
+GitHub topics and hashtags are separate: topics are repository metadata, while hashtags are post copy.
+
 ## Delivery note
 
-The updated distribution archive is `godly-frames-updated.zip`. It contains the current agent adapter, tests, examples, documentation, vendored notices, and curated presentation assets. It supersedes the earlier optimized V8 archive.
+This repository is the current source distribution. The project files are at the repository root; no ZIP archive is required.

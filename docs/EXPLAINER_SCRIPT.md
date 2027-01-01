@@ -1,5 +1,7 @@
 # Godly Frames — repository explainer
 
+**Related README preview:** `assets/godly-frames-readme-preview.mp4` and `assets/godly-frames-readme-preview.gif` are a separate 12-second composition from `examples/readme-motion.html`.
+
 **Deliverable:** `assets/godly-frames-explainer.mp4`  
 **Format:** 1920×1080, 18 seconds, 10 fps, H.264 MP4, burned-in captions  
 **Accessibility:** `assets/godly-frames-explainer.srt`  

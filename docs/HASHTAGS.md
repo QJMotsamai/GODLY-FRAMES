@@ -2,6 +2,14 @@
 
 Use a short, relevant set that matches the post. Hashtags improve discovery but do not replace a clear title, description, or repository link.
 
+## GitHub repository metadata
+
+**About description:** Deterministic, CPU-first 3D animation and motion-graphics studio with procedural rendering, physics, biology, and agent APIs.
+
+**GitHub topics:** `animation`, `3d`, `motion-graphics`, `creative-coding`, `cpu-rendering`, `javascript`, `open-source`.
+
+These are repository metadata, separate from the hashtags used in posts below.
+
 ## Recommended primary set
 
 ```text

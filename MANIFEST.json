@@ -1,10 +1,8 @@
 {
   "project": "Godly Frames",
   "version": "1.0.0",
-  "root": "godly-frames/",
-  "distribution": "updated ZIP",
-  "archive": "godly-frames-updated.zip",
-  "archiveStatus": "Current working source tree with agent adapter and presentation assets; supersedes earlier V8 archive",
+  "root": ".",
+  "distribution": "Git repository",
   "contents": [
     "00-START-HERE.md",
     "README.md",
@@ -22,6 +20,9 @@
   "presentation": {
     "cover": "docs/assets/godly-frames-cover.png",
     "workflow": "docs/assets/godly-frames-workflow.png",
+    "readmePreview": "docs/assets/godly-frames-readme-preview.gif",
+    "readmeVideo": "docs/assets/godly-frames-readme-preview.mp4",
+    "readmeSource": "examples/readme-motion.html",
     "explainer": "docs/assets/godly-frames-explainer.mp4",
     "subtitles": "docs/assets/godly-frames-explainer.srt",
     "script": "docs/EXPLAINER_SCRIPT.md",
