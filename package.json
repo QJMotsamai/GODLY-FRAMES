@@ -3,7 +3,7 @@
   "version": "2.0.0",
   "description": "Godly Frames — deterministic, CPU-first, scientifically grounded procedural 3D animation studio. Typed scenes, verified replay proofs, zero-dependency MP4/GIF/APNG encoding.",
   "type": "module",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "private": false,
   "engines": { "node": ">=20" },
   "bin": { "godly": "./src/cli/godly.mjs", "godly-agent": "./src/cli/agent.mjs" },

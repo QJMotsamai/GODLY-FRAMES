@@ -217,7 +217,7 @@ The built-in path tracer, rasterizer, biology, textures, physics and fallback an
 
 ## Licensing and code protection
 
-The original Godly Frames core is distributed under the **MIT License** in `LICENSE`. This permits everyone to use, modify, publish, distribute, sublicense, and sell the core, provided the copyright and permission notices are retained. Keeping those notices preserves attribution and legal provenance; it does not remove any third-party obligations.
+The original Godly Frames core is distributed under the **Apache License 2.0** in `LICENSE`. This permits everyone to use, modify, publish, distribute, sublicense, and sell the core, subject to retaining the copyright, license, and NOTICE obligations (including stating changes to modified files). Keeping those notices preserves attribution and legal provenance; it does not remove any third-party obligations.
 
 The combined repository is **not uniformly permissive**. Vendored components retain their own MIT, GPL, GPL-3.0-or-later, or Apache-2.0 terms and copyright notices. In particular, Dream Textures and Baku have GPL terms, and MAGI-1 has Apache-2.0 terms. Review `THIRD_PARTY.md`, `docs/REPOS.md`, and the license files in `vendor/upstream/` before redistributing a combined distribution. No `baku-kit` code is included because its license contains a No Claude exclusion.
 

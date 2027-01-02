@@ -16,7 +16,7 @@
 | 00:06–00:09 | Render | A scene still command and `out/still.png` output | “Render a scene still from the included examples.” |
 | 00:09–00:12 | Capture | HTML capture command, browser requirement, PNG sequence and metadata | “Capture a seekable HTML composition as numbered PNG frames.” |
 | 00:12–00:15 | Connect | HTTP and MCP commands, asynchronous job flow, artifact download | “Connect an agent through HTTP or MCP and download the artifact.” |
-| 00:15–00:18 | Share | MP4, GIF, MP3, PNG ZIP; MIT core and third-party notices | “Share your output while preserving open-source and third-party notices.” |
+| 00:15–00:18 | Share | MP4, GIF, MP3, PNG ZIP; Apache-2.0 core and third-party notices | “Share your output while preserving open-source and third-party notices.” |
 
 ## Commands shown
 
@@ -45,4 +45,4 @@ For HTTP, submit `POST /api/render` with `"async": true`, poll the returned job 
 
 **Contributer: qophe junior motsamai**
 
-The original Godly Frames core is MIT-licensed. Vendored components retain their own MIT, GPL, GPL-3.0-or-later, or Apache-2.0 terms and notices. See `THIRD_PARTY.md` and `docs/REPOS.md`; do not describe the combined bundle as uniformly permissive.
+The original Godly Frames core is Apache-2.0 licensed. Vendored components retain their own MIT, GPL, GPL-3.0-or-later, or Apache-2.0 terms and notices. See `THIRD_PARTY.md` and `docs/REPOS.md`; do not describe the combined bundle as uniformly permissive.
