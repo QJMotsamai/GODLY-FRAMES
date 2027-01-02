@@ -60,11 +60,13 @@ if (mode === 'path') {
   rgb = tracer.render();
 } else {
   const { Rasterizer } = await import('../src/render/rasterizer.js');
-  const raster = new Rasterizer(scene, { width, height, frame, seed });
-  rgb = raster.render();
+  const raster = new Rasterizer(width, height);
+  rgb = raster.render(scene);
 }
 const { Composer } = await import('../src/render/composer.js');
 const { encodePng } = await import('../src/render/png.js');
-const finished = new Composer(width, height, []).finish(rgb, { exposure, toneMapping: opts.tone || 'agx' });
+const finished = new Composer(width, height, []).finish(rgb, {
+  exposure, toneMapping: opts.tone || 'agx', denoise: opts.denoise !== 'false',
+});
 writeFileSync(out, encodePng(finished, width, height));
 console.log(JSON.stringify({ ok: true, out, mode, width, height, samples, bounces, frame, time, seconds: Math.round(process.uptime()) }));

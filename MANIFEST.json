@@ -24,7 +24,9 @@
     "workflow": "docs/assets/godly-frames-workflow.png",
     "readmePreview": "docs/assets/godly-frames-readme-preview.gif",
     "readmeVideo": "docs/assets/godly-frames-readme-preview.mp4",
-    "readmeSource": "examples/showcase.mjs",
+    "readmeSource": "examples/repo-fast-explainer.html",
+    "fastPipeline": "scripts/fast-pipeline.mjs",
+    "denoiser": "src/render/denoise.js",
     "renderScripts": [
       "scripts/render-showcase.mjs",
       "scripts/render-frame.mjs",

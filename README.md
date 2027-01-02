@@ -1,8 +1,8 @@
 # Godly Frames
 
-[![Godly Frames path-traced preview](docs/assets/godly-frames-readme-preview.gif)](docs/assets/godly-frames-readme-preview.mp4)
+[![Godly Frames animated preview](docs/assets/godly-frames-readme-preview.gif)](docs/assets/godly-frames-readme-preview.mp4)
 
-*6-second, 24 fps preview rendered entirely by the CPU Monte Carlo path tracer · [Watch the MP4](docs/assets/godly-frames-readme-preview.mp4) · [Showcase scene](examples/showcase.mjs)*
+*8-second, 1080p 60 fps explainer: 2× supersampled Headless Shell + real CPU path-traced panels · [Watch the MP4](docs/assets/godly-frames-readme-preview.mp4) · [Composition source](examples/repo-fast-explainer.html)*
 
 Godly Frames is a code-based, deterministic, CPU-first 3D animation and motion-graphics studio. It combines a JavaScript scene graph, procedural materials and biology, position-based physics, analytical animation, a Monte Carlo path tracer, a z-buffer rasterizer, and optional upstream integrations.
 
@@ -49,18 +49,18 @@ ship — see [docs/COMPARE.md](docs/COMPARE.md) for the feature matrix:
 
 ## Repository presentation
 
-Every image and animated preview below is produced by Godly Frames' own CPU renderer — no HTML/CSS screen capture, stock footage, or external footage.
+The 3D panels are genuine renders of Godly Frames' own CPU path tracer and rasterizer (GGX + AgX, variance-guided à-trous denoising). The crisp 1080p typography is captured through the optional fast composition pipeline below — no stock footage or external media.
 
-- [Animated README preview](docs/assets/godly-frames-readme-preview.gif) — 640×360, 6-second, 24 fps looping GIF of the path-traced showcase.
-- [README motion video](docs/assets/godly-frames-readme-preview.mp4) — 640×360, 24 fps native MJPEG/MP4 from the same 144 rendered frames.
-- [Path-traced showcase scene](examples/showcase.mjs) — metallic gold, dispersive glass, area lights, and an orbiting camera; rendered by `scripts/render-showcase.mjs` and encoded with `godly video`.
-- [High-resolution cover](docs/assets/godly-frames-cover.png) — 1280×720 poster built from path-traced panels with `scripts/compose-poster.mjs`.
-- [High-resolution workflow graphic](docs/assets/godly-frames-workflow.png) — 1280×720 poster of path-traced stills (portrait, motion graphic, showcase).
-- [18-second captioned explainer](docs/assets/godly-frames-explainer.mp4) — a separate quick-start walkthrough demonstrating the optional HTML composition/capture workflow; [script](docs/EXPLAINER_SCRIPT.md) and [SRT](docs/assets/godly-frames-explainer.srt).
+- [Animated README preview](docs/assets/godly-frames-readme-preview.gif) — 960×540, 8-second, 60 fps looping GIF with palettegen/ordered dithering.
+- [README explainer video](docs/assets/godly-frames-readme-preview.mp4) — **1920×1080, 60 fps H.264** (`crf 16`, `veryfast`, `tune animation`), explaining the deterministic rule, both renderers, replay proofs, and the artifact/agent APIs.
+- [Fast composition source](examples/repo-fast-explainer.html) — deterministic `window.godlySeek(seconds)` timeline; 2× supersampled (`3840×2160`) capture sharded across parallel workers, lanczos-downscaled and encoded with FFmpeg.
+- [Path-traced stills](docs/assets/godly-frames-still-portrait.png), [raster still](docs/assets/godly-frames-still-portrait-raster.png), [motion still](docs/assets/godly-frames-still-motion.png), [showcase still](docs/assets/godly-frames-still-showcase.png) — denoised CPU renders used by the explainer.
+- [High-resolution cover](docs/assets/godly-frames-cover.png) and [workflow graphic](docs/assets/godly-frames-workflow.png) — posters composed from path-traced panels with `scripts/compose-poster.mjs`.
+- [18-second captioned explainer](docs/assets/godly-frames-explainer.mp4) — separate quick-start walkthrough; [script](docs/EXPLAINER_SCRIPT.md) and [SRT](docs/assets/godly-frames-explainer.srt).
 - [Hashtag and GitHub topics guidance](docs/HASHTAGS.md) for repository and social posts.
 - [Asset provenance and licensing](docs/assets/README.md) for the curated media.
 
-Reproduce the assets locally with `node scripts/render-showcase.mjs`, `node scripts/render-frame.mjs`, and `node scripts/compose-poster.mjs`. The same frame number always produces the same image: the preview's 144 PNG frames were rendered in two parallel processes and encoded deterministically with the built-in zero-dependency encoders.
+Reproduce the preview with `npm run fast -- --composition examples/repo-fast-explainer.html --width 1920 --height 1080 --fps 60 --duration 8 --scale 2 --workers 4 --out preview.mp4 --gif preview.gif`. Bun + Playwright Chromium Headless Shell + FFmpeg are optional; the core engine, `godly still/render/video`, and all tests stay zero-dependency. Native `--footage` and `--audio` flags route real footage and sample-accurate audio mixing through FFmpeg's filter graph instead of browser screenshots.
 
 ## Quick start
 

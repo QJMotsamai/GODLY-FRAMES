@@ -5,6 +5,7 @@
  * Runs on raw Float32 RGB buffers without WebGL or React.
  */
 import { acesFilmic, agxRGB, linearToSrgb, clamp, saturate, mix, PI } from '../core/math.js';
+import { denoiseLinear } from './denoise.js';
 
 export class Composer {
   constructor(width, height, effects = []) {
@@ -21,8 +22,9 @@ export class Composer {
     return img;
   }
   /** Apply effects then tone-map and encode to 8-bit sRGB. */
-  finish(buffer, { exposure = 1, toneMapping = 'agx', gamma = true } = {}) {
-    const img = this.apply(buffer);
+  finish(buffer, { exposure = 1, toneMapping = 'agx', gamma = true, denoise = false } = {}) {
+    let img = this.apply(buffer);
+    if (denoise) img = denoiseLinear(img, this.width, this.height);
     const out = new Uint8Array(this.width * this.height * 3);
     const tonemap = (r, g, b) => {
       if (toneMapping === 'aces') return [acesFilmic(r), acesFilmic(g), acesFilmic(b)];

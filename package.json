@@ -5,8 +5,13 @@
   "type": "module",
   "license": "Apache-2.0",
   "private": false,
-  "engines": { "node": ">=20" },
-  "bin": { "godly": "./src/cli/godly.mjs", "godly-agent": "./src/cli/agent.mjs" },
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "godly": "./src/cli/godly.mjs",
+    "godly-agent": "./src/cli/agent.mjs"
+  },
   "types": "./index.d.ts",
   "exports": {
     ".": "./src/index.js",
@@ -34,13 +39,28 @@
     "check": "node src/cli/godly.mjs check",
     "doctor": "node src/cli/godly.mjs doctor",
     "preview": "node src/cli/serve.mjs . 8080",
+    "fast": "bun scripts/fast-pipeline.mjs",
+    "fast:doctor": "bun scripts/fast-pipeline.mjs --doctor",
     "agent:http": "node src/cli/agent.mjs http",
     "agent:mcp": "node src/cli/agent.mjs mcp",
     "test": "node --test tests/*.test.mjs"
   },
-  "dependencies": {},
   "optionalDependencies": {
-    "playwright": "^1.50.0"
+    "playwright": "^1.66.1"
   },
-  "files": ["src", "examples", "docs", "integrations", "types", "vendor", "index.d.ts", "00-START-HERE.md", "MANIFEST.json", "README.md", "LICENSE", "THIRD_PARTY.md"]
+  "files": [
+    "src",
+    "scripts",
+    "examples",
+    "docs",
+    "integrations",
+    "types",
+    "vendor",
+    "index.d.ts",
+    "00-START-HERE.md",
+    "MANIFEST.json",
+    "README.md",
+    "LICENSE",
+    "THIRD_PARTY.md"
+  ]
 }

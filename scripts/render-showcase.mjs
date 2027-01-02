@@ -37,6 +37,7 @@ const start = number('start', 0), end = number('end', frames);
 const samples = number('samples', 8), bounces = number('bounces', 3);
 const exposure = number('exposure', 1), seed = number('seed', 0);
 const toneMapping = opts.tone || 'agx';
+const denoise = opts.denoise !== 'false';
 const outDir = resolve(opts.out || 'out/showcase');
 
 const scene = createScene({ time: 0 });
@@ -54,7 +55,7 @@ for (let frame = start; frame < end; frame++) {
   scene.seek(time);
   tracer.frame = frame;
   const linear = tracer.render();
-  const rgb = composer.finish(linear, { exposure, toneMapping });
+  const rgb = composer.finish(linear, { exposure, toneMapping, denoise });
   const file = `${outDir}/frame-${String(frame).padStart(5, '0')}.png`;
   writeFileSync(file, encodePng(rgb, width, height));
   if ((frame - start) % 10 === 0) {

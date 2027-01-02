@@ -1,6 +1,6 @@
 # Godly Frames — repository explainer
 
-**Related README preview:** `assets/godly-frames-readme-preview.mp4` and `assets/godly-frames-readme-preview.gif` are a separate 6-second CPU path-traced render from `examples/showcase.mjs` (not an HTML composition).
+**Related README preview:** `assets/godly-frames-readme-preview.mp4` and `assets/godly-frames-readme-preview.gif` are an 8-second, 1080p60 feature explainer from `examples/repo-fast-explainer.html` rendered with `scripts/fast-pipeline.mjs` (2× Headless Shell capture + FFmpeg) featuring real CPU path-traced stills.
 
 **Deliverable:** `assets/godly-frames-explainer.mp4`  
 **Format:** 1920×1080, 18 seconds, 10 fps, H.264 MP4, burned-in captions  

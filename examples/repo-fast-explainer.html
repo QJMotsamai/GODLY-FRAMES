@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Godly Frames — 2x supersampled explainer</title>
+<style>
+  :root {
+    --bg: #050912;
+    --ink: #eef2ff;
+    --dim: #93a4c7;
+    --accent: #8fa8ff;
+    --warm: #ffb07a;
+    --good: #7ce3b0;
+    --line: rgba(143,168,255,.20);
+    --card: rgba(13,20,38,.82);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); color: var(--ink);
+    font-family: "Inter", "Segoe UI", "Helvetica Neue", Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+  .mono { font-family: "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace; }
+  #stage { position: relative; width: 1920px; height: 1080px; overflow: hidden; }
+  .bg { position: absolute; inset: 0;
+    background:
+      radial-gradient(900px 620px at 78% 18%, rgba(84,116,224,.22), transparent 70%),
+      radial-gradient(760px 540px at 12% 88%, rgba(255,140,90,.10), transparent 70%),
+      linear-gradient(135deg, #050912 0%, #081024 55%, #050912 100%); }
+  .grid { position: absolute; inset: 0; opacity: .22;
+    background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
+    background-size: 80px 80px; }
+  .vignette { position: absolute; inset: 0; box-shadow: inset 0 0 260px rgba(0,0,0,.72); pointer-events: none; }
+  header { position: absolute; left: 72px; right: 72px; top: 44px; height: 52px; display: flex; align-items: center; justify-content: space-between;
+    border-bottom: 1px solid var(--line); padding-bottom: 18px; }
+  .brand { font-size: 26px; font-weight: 800; letter-spacing: -.03em; }
+  .brand span { color: var(--accent); }
+  .meta { display: flex; gap: 26px; align-items: center; color: var(--dim); font-size: 16px; letter-spacing: .14em; }
+  .pill { border: 1px solid var(--line); border-radius: 999px; padding: 8px 18px; color: var(--ink); font-size: 15px; letter-spacing: .12em; }
+  footer { position: absolute; left: 72px; right: 72px; bottom: 38px; display: flex; align-items: center; justify-content: space-between;
+    color: var(--dim); font-size: 15px; letter-spacing: .1em; }
+  .bars { display: flex; gap: 10px; }
+  .bar { width: 104px; height: 4px; background: rgba(143,168,255,.18); border-radius: 2px; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--accent); }
+  .scene { position: absolute; inset: 0; opacity: 0; }
+  .kicker { color: var(--accent); font-size: 18px; font-weight: 700; letter-spacing: .24em; text-transform: uppercase; margin-bottom: 22px; }
+  h1 { font-size: 78px; line-height: 1.06; letter-spacing: -.045em; font-weight: 800; max-width: 980px; }
+  h1 em { font-style: normal; color: var(--accent); }
+  h2 { font-size: 62px; line-height: 1.08; letter-spacing: -.04em; font-weight: 800; }
+  .sub { color: var(--dim); font-size: 24px; line-height: 1.5; max-width: 880px; margin-top: 26px; }
+  .frame { position: absolute; border-radius: 14px; overflow: hidden; border: 1px solid rgba(143,168,255,.36);
+    background: #070d1c; box-shadow: 0 28px 80px rgba(0,0,0,.6); }
+  .frame img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .frame .tag { position: absolute; left: 18px; bottom: 16px; background: rgba(5,9,18,.78); border: 1px solid var(--line);
+    padding: 8px 14px; border-radius: 6px; font-size: 14px; letter-spacing: .14em; color: var(--ink); }
+  .chips { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 30px; }
+  .chip { border: 1px solid var(--line); background: rgba(143,168,255,.08); border-radius: 8px; padding: 12px 18px; font-size: 17px; color: var(--ink); letter-spacing: .03em; }
+  .chip b { color: var(--good); font-weight: 700; }
+  .terminal { background: rgba(4,8,18,.92); border: 1px solid var(--line); border-radius: 14px; padding: 26px 30px;
+    box-shadow: 0 24px 70px rgba(0,0,0,.55); }
+  .terminal .bar { display: flex; gap: 8px; margin-bottom: 20px; }
+  .terminal .dot { width: 11px; height: 11px; border-radius: 50%; background: #3b4b70; }
+  .terminal .line { font-size: 19px; line-height: 1.85; white-space: pre; }
+  .terminal .cmd { color: #dbe6ff; }
+  .terminal .ok { color: var(--good); }
+  .terminal .muted { color: var(--dim); }
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-top: 40px; }
+  .card { border: 1px solid var(--line); background: var(--card); border-radius: 12px; padding: 26px 28px; }
+  .card .label { color: var(--accent); font-size: 15px; letter-spacing: .18em; font-weight: 700; }
+  .card .value { font-size: 27px; font-weight: 700; margin-top: 12px; letter-spacing: -.02em; }
+  .card .note { color: var(--dim); font-size: 17px; line-height: 1.5; margin-top: 10px; }
+  .left { position: absolute; left: 72px; top: 170px; width: 960px; }
+  .right { position: absolute; right: 72px; top: 170px; width: 760px; }
+  .split { position: absolute; left: 72px; right: 72px; top: 330px; display: flex; gap: 28px; }
+  .split .col { flex: 1; }
+  .split .frame { position: relative; width: 100%; height: 490px; }
+  .split .cap { margin-top: 18px; font-size: 20px; color: var(--dim); }
+  .split .cap b { color: var(--ink); }
+  .center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+  .url { margin-top: 34px; font-size: 26px; color: var(--accent); letter-spacing: .02em; }
+  .metric { display: inline-flex; align-items: center; gap: 10px; border: 1px solid rgba(124,227,176,.4);
+    background: rgba(124,227,176,.09); padding: 10px 18px; border-radius: 8px; color: var(--good);
+    font-size: 17px; letter-spacing: .12em; margin-top: 28px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="bg"></div><div class="grid"></div>
+  <header>
+    <div class="brand">GODLY <span>FRAMES</span></div>
+    <div class="meta mono"><span>CPU-FIRST · DETERMINISTIC · APACHE-2.0</span><span id="counter">F 000 / 480</span></div>
+  </header>
+
+  <!-- 1: Core promise, real path-traced portrait -->
+  <section class="scene" id="s0">
+    <div class="left">
+      <div class="kicker">01 · The design rule</div>
+      <h1>The same frame number<br>produces the <em>same image</em>.</h1>
+      <div class="sub">A code-based, deterministic CPU 3D and motion-graphics studio. No GPU,
+        no wall-clock randomness, no required runtime dependencies — replay-provable from source to pixels.</div>
+      <div class="chips">
+        <div class="chip">Monte Carlo <b>path tracer</b></div>
+        <div class="chip"><b>Z-buffer</b> rasterizer</div>
+        <div class="chip">GGX + <b>AgX</b> tone mapping</div>
+      </div>
+    </div>
+    <div class="frame" style="left:1100px;top:170px;width:748px;height:720px;">
+      <img src="/docs/assets/godly-frames-still-portrait.png" alt="path-traced portrait">
+      <div class="tag mono">PATH TRACED · PROCEDURAL SKIN · 16 SPP + À-TROUS DENOISE</div>
+    </div>
+  </section>
+
+  <!-- 2: Two engines, one BRDF -->
+  <section class="scene" id="s1">
+    <div class="left" style="top:150px;width:1776px;">
+      <div class="kicker">02 · Two renderers, one material model</div>
+      <h2>Shared GGX BRDF. Verified silhouette parity.</h2>
+      <div class="sub" style="max-width:1200px;">The scanline rasterizer and the Monte Carlo path tracer evaluate the
+        same physically based shading functions, so motion previews and final path-traced frames agree.</div>
+      <div class="metric mono">SILHOUETTE IoU 1.00 · NEE AREA LIGHTS · NEAR-PLANE CLIP</div>
+    </div>
+    <div class="split">
+      <div class="col"><div class="frame"><img src="/docs/assets/godly-frames-still-portrait-raster.png" alt="raster"></div>
+        <div class="cap"><b>RASTERIZER</b> · fast deterministic preview, smooth normals, inverse-square falloff</div></div>
+      <div class="col"><div class="frame"><img src="/docs/assets/godly-frames-still-portrait.png" alt="path"></div>
+        <div class="cap"><b>PATH TRACER</b> · disk area-light sampling, global illumination, denoised linear radiance</div></div>
+    </div>
+  </section>
+
+  <!-- 3: Verification / CLI -->
+  <section class="scene" id="s2">
+    <div class="left" style="top:160px;width:1010px;">
+      <div class="kicker">03 · Replay proofs, not claims</div>
+      <h2>Determinism you can<br>verify in CI.</h2>
+      <div class="sub">Forward and reverse renders are hashed and compared. Multi-worker frames are
+        bit-exact, and a golden sequence hash pins the contract.</div>
+      <div class="chips">
+        <div class="chip"><b>75/75</b> tests pass</div>
+        <div class="chip"><b>IoU 1.00</b> parity</div>
+        <div class="chip">Fixed-step <b>PBD</b> physics</div>
+      </div>
+    </div>
+    <div class="right" style="top:170px;width:760px;">
+      <div class="terminal mono">
+        <div class="bar"><i class="dot"></i><i class="dot"></i><i class="dot"></i></div>
+        <div class="line muted">$ <span class="cmd">npm test</span></div>
+        <div class="line ok"># tests 75 · # pass 75 · # fail 0</div>
+        <div class="line muted">$ <span class="cmd">godly verify examples/showcase.mjs</span></div>
+        <div class="line ok">seekOrderIndependent: true · mismatches: []</div>
+        <div class="line muted">$ <span class="cmd">godly parity examples/motion-graphic.mjs --workers 2</span></div>
+        <div class="line ok">parallel-vs-sequential: pass · iou: 1</div>
+        <div class="line muted">$ <span class="cmd">godly video frames --fps 60 --format mp4</span></div>
+        <div class="line ok">encoder: native · containerValid: true</div>
+      </div>
+      <div class="frame" style="position:relative;width:760px;height:270px;margin-top:26px;">
+        <img src="/docs/assets/godly-frames-still-motion.png" alt="motion graphic">
+        <div class="tag mono">PROCEDURAL MOTION · DETERMINISTIC SEEK</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4: Feature grid -->
+  <section class="scene" id="s3">
+    <div class="left" style="top:140px;width:1776px;">
+      <div class="kicker">04 · What ships in the box</div>
+      <h2>One repository. From scene code to artifacts.</h2>
+    </div>
+    <div style="position:absolute;left:72px;right:72px;top:320px;">
+      <div class="cards">
+        <div class="card"><div class="label">ENCODING</div><div class="value">Native MP4 · GIF · APNG</div>
+          <div class="note">Pure-JS JPEG and container muxers. Zero FFmpeg required for built-in output.</div></div>
+        <div class="card"><div class="label">FAST COMPOSITIONS</div><div class="value">2× Headless Shell + FFmpeg</div>
+          <div class="note">Sharded PNG capture, lanczos downscale, x264 crf 16, native footage + audio mix.</div></div>
+        <div class="card"><div class="label">SCENE AUTHORING</div><div class="value">Typed scenes · JSON Schema</div>
+          <div class="note">Actionable validation errors, RFC 6902 streamed patches, deterministic seek.</div></div>
+        <div class="card"><div class="label">SIMULATION</div><div class="value">Fixed-step PBD physics</div>
+          <div class="note">Integer tick grid with per-tick hashes and provable seek-order independence.</div></div>
+        <div class="card"><div class="label">AUTOMATION</div><div class="value">HTTP + MCP agent API</div>
+          <div class="note">Async render jobs, artifact routes, and agent-callable tools.</div></div>
+        <div class="card"><div class="label">LICENSING</div><div class="value">Apache-2.0 core</div>
+          <div class="note">Vendored upstream components retain their own notices in THIRD_PARTY.md.</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5: End card -->
+  <section class="scene" id="s4">
+    <div class="center">
+      <div class="kicker">GODLY FRAMES · V2.0</div>
+      <h1 style="font-size:96px;">Code in.<br><em>Same frames out.</em></h1>
+      <div class="sub" style="text-align:center;">Path-traced 3D · deterministic CPU encoding · 2× supersampled composition</div>
+      <div class="url mono">github.com/QJMotsamai/GODLY-FRAMES</div>
+    </div>
+    <div class="frame" style="left:72px;bottom:110px;width:420px;height:236px;">
+      <img src="/docs/assets/godly-frames-still-showcase.png" alt="showcase">
+      <div class="tag mono">CPU PATH TRACER</div>
+    </div>
+  </section>
+
+  <div class="vignette"></div>
+  <footer>
+    <span class="mono">GODLY-FRAMES · 1920×1080 · 60 FPS · 2× SUPERSAMPLED</span>
+    <div class="bars" id="bars"></div>
+    <span class="mono">CONTRIBUTION: QOPHE JUNIOR MOTSAMAI</span>
+  </footer>
+</div>
+<script>
+const DURATION = 8, FPS = 60, FRAMES = DURATION * FPS, SCENES = 5;
+const sections = Array.from(document.querySelectorAll('.scene'));
+const bars = document.getElementById('bars');
+for (let i = 0; i < SCENES; i++) { const b = document.createElement('div'); b.className = 'bar'; b.innerHTML = '<i></i>'; bars.appendChild(b); }
+const barFills = Array.from(bars.querySelectorAll('i'));
+
+function clamp01(x) { return Math.max(0, Math.min(1, x)); }
+function smooth(x) { x = clamp01(x); return x * x * (3 - 2 * x); }
+
+// Deterministic, pure function of time: no wall clock, no Math.random, no CSS transitions.
+window.godlySeek = function (seconds) {
+  const t = Math.max(0, Math.min(DURATION - 1 / FPS, seconds));
+  const frame = Math.round(t * FPS);
+  document.getElementById('counter').textContent = `F ${String(frame).padStart(3, '0')} / ${FRAMES}`;
+  const slot = DURATION / SCENES; // 1.6s per scene
+  sections.forEach((el, i) => {
+    const start = i * slot;
+    const fadeIn = i === 0 ? 1 : smooth((t - start) / 0.22);
+    const fadeOut = i === SCENES - 1 ? 1 : 1 - smooth((t - (start + slot - 0.22)) / 0.22);
+    const a = Math.min(fadeIn, fadeOut);
+    el.style.opacity = a.toFixed(4);
+    el.style.transform = `translateY(${((1 - fadeIn) * 26).toFixed(2)}px)`;
+  });
+  barFills.forEach((fill, i) => {
+    const start = i * slot, end = start + slot;
+    fill.style.width = `${(clamp01((t - start) / (end - start)) * 100).toFixed(2)}%`;
+  });
+};
+window.frame = window.godlySeek;
+window.godlySeek(0);
+</script>
+</body>
+</html>
