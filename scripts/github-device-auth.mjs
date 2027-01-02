@@ -17,18 +17,32 @@
  *   --device-code <code>      poll a device code already requested
  *   --store-only              store GH_TOKEN / GITHUB_TOKEN and optionally --push
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const DEFAULT_CLIENT_ID = 'Iv1.b507a08c87ecfe98';
-const SCOPES = 'repo read:org';
+// GitHub CLI's public OAuth App client id (an OAuth App, not a GitHub App):
+// its device-flow tokens carry classic OAuth scopes and can push over HTTPS.
+// Copilot's `Iv1.b507a08c87ecfe98` is a GitHub App whose `ghu_` tokens ignore
+// scopes and are rejected for git pushes.
+const DEFAULT_CLIENT_ID = '178c6fc778ccc68e1d6a';
+const SCOPES = 'repo read:org gist';
 const DEVICE_ENDPOINT = 'https://github.com/login/device/code';
 const TOKEN_ENDPOINT = 'https://github.com/login/oauth/access_token';
-const CONFIG_DIR = process.env.GH_CONFIG_DIR
-  ? resolve(process.env.GH_CONFIG_DIR)
-  : resolve(homedir(), '.config', 'gh');
+function resolveConfigDir() {
+  if (process.env.GH_CONFIG_DIR) return resolve(process.env.GH_CONFIG_DIR);
+  const standard = resolve(homedir(), '.config', 'gh');
+  try {
+    const parent = dirname(standard);
+    if (existsSync(parent) && !statSync(parent).isDirectory()) {
+      // Some sandboxes mount ~/.config as a file; use a private directory instead.
+      return resolve(homedir(), '.godly-gh');
+    }
+  } catch { /* fall through to standard path */ }
+  return standard;
+}
+const CONFIG_DIR = resolveConfigDir();
 const HOSTS_FILE = resolve(CONFIG_DIR, 'hosts.yml');
 
 function parseArgs(argv) {
@@ -76,7 +90,7 @@ function writeHosts(token, login) {
     `    user: ${login}`,
     '    git_protocol: https',
   ].join('\n');
-  writeFileSync(cleaned ? `${cleaned}\n${block}\n` : `${block}\n`, { mode: 0o600 });
+  writeFileSync(HOSTS_FILE, cleaned ? `${cleaned}\n${block}\n` : `${block}\n`, { mode: 0o600 });
   return HOSTS_FILE;
 }
 
@@ -124,7 +138,19 @@ function pollForToken(deviceCode, interval, expiresIn) {
 
 function pushHead(token) {
   const auth = Buffer.from(`x-access-token:${token}`).toString('base64');
-  return git(['push', 'origin', 'HEAD'], [`-c`, `http.extraheader=AUTHORIZATION: basic ${auth}`]);
+  try {
+    return git(['push', 'origin', 'HEAD'], ['-c', `http.extraheader=AUTHORIZATION: basic ${auth}`]);
+  } catch (error) {
+    const redacted = String(error.stderr || error.message).replaceAll(auth, '[REDACTED]');
+    throw new Error(`git push failed: ${redacted.trim()}`);
+  }
+}
+
+async function tokenScopes(token) {
+  const res = await fetch('https://api.github.com/user', {
+    headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'godly-frames-device-auth' },
+  });
+  return res.headers.get('x-oauth-scopes');
 }
 
 async function main() {
@@ -173,8 +199,12 @@ async function main() {
   }
 
   const user = await githubJson('/user', { headers: { Authorization: `Bearer ${token}` } });
+  const scopes = await tokenScopes(token);
+  if (scopes !== null && !/\b(repo|public_repo)\b/.test(scopes)) {
+    throw new Error(`token has no repository scope (x-oauth-scopes: "${scopes}"); re-authorize with a device-flow OAuth App that grants repo`);
+  }
   const hostsFile = writeHosts(token, user.login);
-  console.log(JSON.stringify({ ok: true, login: user.login, hostsFile }, null, 2));
+  console.log(JSON.stringify({ ok: true, login: user.login, scopes, hostsFile }, null, 2));
 
   if (opts.push) {
     console.log(pushHead(token).trimEnd() || 'push complete');
@@ -186,5 +216,6 @@ async function main() {
 
 main().catch(error => {
   console.error(`github-device-auth: ${error.message}`);
+  if (process.env.DEBUG) console.error(error.stack);
   process.exitCode = 1;
 });
