@@ -24,7 +24,15 @@
     "workflow": "docs/assets/godly-frames-workflow.png",
     "readmePreview": "docs/assets/godly-frames-readme-preview.gif",
     "readmeVideo": "docs/assets/godly-frames-readme-preview.mp4",
-    "readmeSource": "examples/readme-motion.html",
+    "readmeSource": "examples/showcase.mjs",
+    "renderScripts": [
+      "scripts/render-showcase.mjs",
+      "scripts/render-frame.mjs",
+      "scripts/scale-frames.mjs",
+      "scripts/compose-poster.mjs",
+      "scripts/build-presentation.mjs",
+      "scripts/github-device-auth.mjs"
+    ],
     "explainer": "docs/assets/godly-frames-explainer.mp4",
     "subtitles": "docs/assets/godly-frames-explainer.srt",
     "script": "docs/EXPLAINER_SCRIPT.md",

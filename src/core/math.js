@@ -237,11 +237,70 @@ export function acesFilmic(x) {
   const a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
   return saturate((x * (a * x + b)) / (x * (c * x + d) + e));
 }
-export function agxApprox(x) {
-  const v = Math.log2(Math.max(x, 1e-6)) + 12.47393;
-  const t = saturate((v - 4.0) / 12.0);
-  return saturate(t * t * (3 - 2 * t) * 0.92 + 0.04);
+/**
+ * AgX (Troy Sobotka) tone mapping, compact polynomial fit.
+ *
+ * Scene-linear Rec.709 in, display-linear Rec.709 out. The signal is inset
+ * towards a working gamut, log2-encoded over ~10.5 stops, pushed through the
+ * sigmoidal contrast curve, then outset again. Blacks stay black and
+ * highlights roll off without the hue skew of a per-channel curve.
+ */
+const AGX_INSET = [
+  0.842479062253094, 0.0784335999999992, 0.0792237451477643,
+  0.0423282422610123, 0.878468636469772, 0.0791661274605434,
+  0.0423756549057051, 0.0784336, 0.879142973793104,
+];
+const AGX_OUTSET = [
+  1.19687900512017, -0.0980208811401368, -0.0990297440797205,
+  -0.0528968517574562, 1.15190312990417, -0.0989611768448433,
+  -0.0529716355144438, -0.0980434501171241, 1.15107367264116,
+];
+const AGX_MIN_EV = -8.47393, AGX_MAX_EV = 2.026069;
+function agxContrast(x) {
+  const x2 = x * x, x4 = x2 * x2;
+  return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x
+    + 0.4298 * x2 + 0.1191 * x - 0.00232;
 }
+export function agxRGB(r, g, b) {
+  const ir = AGX_INSET[0] * r + AGX_INSET[1] * g + AGX_INSET[2] * b;
+  const ig = AGX_INSET[3] * r + AGX_INSET[4] * g + AGX_INSET[5] * b;
+  const ib = AGX_INSET[6] * r + AGX_INSET[7] * g + AGX_INSET[8] * b;
+  const curve = (x) => {
+    const v = Math.log2(Math.max(x, 1e-6));
+    return agxContrast(clamp((v - AGX_MIN_EV) / (AGX_MAX_EV - AGX_MIN_EV), 0, 1));
+  };
+  const or = curve(ir), og = curve(ig), ob = curve(ib);
+  const rr = AGX_OUTSET[0] * or + AGX_OUTSET[1] * og + AGX_OUTSET[2] * ob;
+  const rg = AGX_OUTSET[3] * or + AGX_OUTSET[4] * og + AGX_OUTSET[5] * ob;
+  const rb = AGX_OUTSET[6] * or + AGX_OUTSET[7] * og + AGX_OUTSET[8] * ob;
+  // The curve output is display-referred (sRGB-encoded); linearize it so the
+  // composer's sRGB OETF round-trips to the intended display value.
+  return [srgbToLinear(saturate(rr)), srgbToLinear(saturate(rg)), srgbToLinear(saturate(rb))];
+}
+/** Scalar AgX for grayscale buffers and tests. */
+export function agxApprox(x) {
+  const [r, g, b] = agxRGB(x, x, x);
+  return (r + g + b) / 3;
+}
+/* ---------------------------- Microfacet BRDF ---------------------------- */
+/** Schlick Fresnel from a scalar F0 (per-channel F0 is applied by the caller). */
+export function fresnelSchlick(cosTheta, f0) {
+  const m = saturate(1 - cosTheta);
+  return f0 + (1 - f0) * m * m * m * m * m;
+}
+/** GGX normal distribution evaluated at cos(theta_h). */
+export function ggxDwh(cosThetaH, alpha) {
+  const a2 = alpha * alpha;
+  const d = cosThetaH * cosThetaH * (a2 - 1) + 1;
+  return a2 / (PI * d * d);
+}
+export function ggxLambda(cosTheta, alpha) {
+  const a2 = alpha * alpha;
+  const tan2 = (1 - cosTheta * cosTheta) / Math.max(cosTheta * cosTheta, 1e-6);
+  return 0.5 * (-1 + Math.sqrt(1 + a2 * tan2));
+}
+export function ggxG1(cosTheta, alpha) { return 1 / (1 + ggxLambda(cosTheta, alpha)); }
+
 export function illuminantEToSrgb(r, g, b) {
   const X = 0.41847*r - 0.15866*g - 0.082835*b;
   const Y = 0.21118*r + 0.68047*g + 0.10726*b;

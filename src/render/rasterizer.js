@@ -1,14 +1,18 @@
 /**
  * CPU scanline z-buffer rasterizer for deterministic preview passes
- * (base mesh, albedo, normals, depth, wireframe, skeleton overlay).
+ * (lit shading, albedo, normals, depth, wireframe).
  *
  * Triangles are clipped against the camera near plane (Sutherland–Hodgman
  * in camera space), so large geometry that straddles the camera plane —
  * floors, backdrops, sky planes — rasterizes correctly instead of
  * vanishing. Fully-in-front triangles take the original fast path with
  * unchanged output.
+ *
+ * Shading uses smooth interpolated normals and UVs, inverse-square falloff
+ * for local lights and a Blinn-Phong lobe, matching the path tracer's
+ * Lambert + GGX response closely enough for preview parity.
  */
-import { V, clamp, saturate } from '../core/math.js';
+import { clamp, saturate, mix, PI, fresnelSchlick, ggxDwh, ggxG1 } from '../core/math.js';
 
 const NEAR = 0.05;
 
@@ -69,18 +73,6 @@ export class Rasterizer {
     const minY = Math.max(0, Math.floor(Math.min(p0.y, p1.y, p2.y)));
     const maxY = Math.min(this.height - 1, Math.ceil(Math.max(p0.y, p1.y, p2.y)));
     const m = tri.material;
-    const tex = m.sample((tri.uv0[0] + tri.uv1[0] + tri.uv2[0]) / 3, (tri.uv0[1] + tri.uv1[1] + tri.uv2[1]) / 3, tri.v0);
-    const albedo = tex.albedo || m.albedo;
-    let shade = 1;
-    if (mode === 'lit') {
-      const n = tri.n0.add(tri.n1).add(tri.n2).norm();
-      shade = scene.envIntensity ?? .08;
-      for (const l of lights) {
-        const ld = l.type === 'directional' ? l.direction.scale(-1) : l.position.sub(tri.v0).norm();
-        const nl = Math.max(0, n.dot(ld));
-        shade += nl * l.intensity * .12 * (l.color[0] * .3 + l.color[1] * .6 + l.color[2] * .1);
-      }
-    }
     for (let y = minY; y <= maxY; y++) for (let x = minX; x <= maxX; x++) {
       const px = x + .5, py = y + .5;
       const w0 = ((p1.x - px) * (p2.y - py) - (p2.x - px) * (p1.y - py)) / area;
@@ -92,17 +84,65 @@ export class Rasterizer {
       if (z >= this.depth[idx]) continue;
       this.depth[idx] = z;
       const o = idx * 3;
+      const n = tri.n0.scale(w0).addScaled(tri.n1, w1).addScaled(tri.n2, w2).norm();
       if (mode === 'normal') {
-        const n = tri.n0.scale(w0).addScaled(tri.n1, w1).addScaled(tri.n2, w2).norm();
         this.color[o] = n.x * .5 + .5; this.color[o+1] = n.y * .5 + .5; this.color[o+2] = n.z * .5 + .5;
-      } else if (mode === 'depth') {
+        continue;
+      }
+      if (mode === 'depth') {
         const d = saturate(1 - z / 20);
         this.color[o] = d; this.color[o+1] = d; this.color[o+2] = d;
-      } else {
-        this.color[o] = albedo[0] * shade;
-        this.color[o+1] = albedo[1] * shade;
-        this.color[o+2] = albedo[2] * shade;
+        continue;
       }
+      const uv = [
+        tri.uv0[0] * w0 + tri.uv1[0] * w1 + tri.uv2[0] * w2,
+        tri.uv0[1] * w0 + tri.uv1[1] * w1 + tri.uv2[1] * w2,
+      ];
+      const p = tri.v0.scale(w0).addScaled(tri.v1, w1).addScaled(tri.v2, w2);
+      const tex = m.sample(uv[0], uv[1], p);
+      const albedo = tex.albedo || m.albedo;
+      if (mode === 'albedo') {
+        this.color[o] = albedo[0]; this.color[o+1] = albedo[1]; this.color[o+2] = albedo[2];
+        continue;
+      }
+      const roughness = clamp(tex.roughness ?? m.roughness, .02, 1);
+      const metallic = tex.metalness ?? m.metallic;
+      const emission = tex.emission ?? m.emission ?? [0, 0, 0];
+      const env = scene.envIntensity ?? .08;
+      const bg = scene.background;
+      const viewDir = scene.camera.position.sub(p).norm();
+      const alpha = roughness * roughness;
+      const cosI = Math.max(0, n.dot(viewDir));
+      const f0 = [mix(.04, albedo[0], metallic), mix(.04, albedo[1], metallic), mix(.04, albedo[2], metallic)];
+      let r = albedo[0] * bg[0] * env, g = albedo[1] * bg[1] * env, b = albedo[2] * bg[2] * env;
+      for (const l of lights) {
+        let ld, atten;
+        if (l.type === 'directional') {
+          ld = l.direction.scale(-1).norm(); atten = 1;
+        } else {
+          const delta = l.position.sub(p);
+          const dist = delta.len();
+          ld = delta.scale(1 / Math.max(dist, 1e-6));
+          atten = 1 / Math.max(dist * dist, .01);
+        }
+        const nl = Math.max(0, n.dot(ld));
+        const irr = l.intensity * atten;
+        const lc = l.color;
+        r += albedo[0] * (1 - metallic) * nl * irr * lc[0] / PI;
+        g += albedo[1] * (1 - metallic) * nl * irr * lc[1] / PI;
+        b += albedo[2] * (1 - metallic) * nl * irr * lc[2] / PI;
+        const hv = ld.add(viewDir).norm();
+        const cosH = Math.max(0, n.dot(hv));
+        const D = ggxDwh(cosH, alpha);
+        const G = ggxG1(cosI, alpha) * ggxG1(nl, alpha);
+        const spec = (D * G) / (4 * Math.max(cosI, 1e-4) * Math.max(nl, 1e-4)) * irr * nl;
+        r += spec * lc[0] * fresnelSchlick(cosH, f0[0]);
+        g += spec * lc[1] * fresnelSchlick(cosH, f0[1]);
+        b += spec * lc[2] * fresnelSchlick(cosH, f0[2]);
+      }
+      this.color[o] = r + emission[0];
+      this.color[o+1] = g + emission[1];
+      this.color[o+2] = b + emission[2];
     }
     if (wireframe) {
       for (const [a, b] of [[p0, p1], [p1, p2], [p2, p0]]) {

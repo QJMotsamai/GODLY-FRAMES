@@ -44,13 +44,17 @@ async function resolveSceneSource(source) {
   const path = resolve(source);
   if (path.endsWith('.json')) return JSON.parse(readFileSync(path, 'utf8'));
   const module = await import(pathToFileURL(path).href);
-  return (time, frame) => {
+  const factory = (time, frame) => {
     if (typeof module.createScene === 'function') return module.createScene({ time, frame }).seek(time);
     if (module.default?.createScene === 'function') return module.default.createScene({ time, frame }).seek(time);
     const scene = module.scene || module.default;
     if (!scene) throw new Error(`Scene module ${source} must export createScene(), scene, or default`);
     return scene.seek(time);
   };
+  // Tagged so `godly parity` can hand the module path to a worker thread
+  // (workers import the file themselves; they cannot see a closure).
+  factory.modulePath = path;
+  return factory;
 }
 
 async function main() {

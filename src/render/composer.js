@@ -4,7 +4,7 @@
  * Noise, LUT, ShockWave, Glitch, Halftone, LensDistortion, TiltShift).
  * Runs on raw Float32 RGB buffers without WebGL or React.
  */
-import { acesFilmic, agxApprox, linearToSrgb, clamp, saturate, mix, PI } from '../core/math.js';
+import { acesFilmic, agxRGB, linearToSrgb, clamp, saturate, mix, PI } from '../core/math.js';
 
 export class Composer {
   constructor(width, height, effects = []) {
@@ -22,13 +22,20 @@ export class Composer {
   }
   /** Apply effects then tone-map and encode to 8-bit sRGB. */
   finish(buffer, { exposure = 1, toneMapping = 'agx', gamma = true } = {}) {
-    let img = this.apply(buffer);
+    const img = this.apply(buffer);
     const out = new Uint8Array(this.width * this.height * 3);
-    for (let i = 0; i < out.length; i++) {
-      let v = img[i] * exposure;
-      v = toneMapping === 'aces' ? acesFilmic(v) : toneMapping === 'agx' ? agxApprox(v) : toneMapping === 'reinhard' ? v / (1 + v) : saturate(v);
-      if (gamma) v = linearToSrgb(v);
-      out[i] = Math.round(saturate(v) * 255);
+    const tonemap = (r, g, b) => {
+      if (toneMapping === 'aces') return [acesFilmic(r), acesFilmic(g), acesFilmic(b)];
+      if (toneMapping === 'agx') return agxRGB(r, g, b);
+      if (toneMapping === 'reinhard') return [r / (1 + r), g / (1 + g), b / (1 + b)];
+      return [saturate(r), saturate(g), saturate(b)];
+    };
+    for (let p = 0; p < out.length; p += 3) {
+      let [r, g, b] = tonemap(img[p] * exposure, img[p + 1] * exposure, img[p + 2] * exposure);
+      if (gamma) { r = linearToSrgb(r); g = linearToSrgb(g); b = linearToSrgb(b); }
+      out[p] = Math.round(saturate(r) * 255);
+      out[p + 1] = Math.round(saturate(g) * 255);
+      out[p + 2] = Math.round(saturate(b) * 255);
     }
     return out;
   }

@@ -15,21 +15,12 @@ export class Camera {
     const realUp = right.cross(forward).norm();
     return { forward, right, up: realUp };
   }
+  /** Pinhole ray through normalized image coordinates (u, v in [0, 1]). */
   ray(u, v, aspect) {
     const { forward, right, up } = this.basis();
     const h = Math.tan((this.fov * Math.PI / 180) / 2);
     const dir = forward.addScaled(right, (2 * u - 1) * h * aspect).addScaled(up, (1 - 2 * v) * h).norm();
-    let origin = this.position;
-    if (this.aperture > 0) {
-      // Thin lens: sample on disk in the camera plane; focus plane at focusDistance.
-      const r = Math.sqrt(u * 0 + 1) * this.aperture;
-      const angle = (u * 13.37 + v * 7.71) * Math.PI * 2;
-      const offset = right.scale(Math.cos(angle) * r).addScaled(up, Math.sin(angle) * r);
-      origin = this.position.add(offset);
-      const focal = this.position.addScaled(dir, this.focusDistance / Math.max(dir.dot(forward), 1e-4));
-      return { origin, dir: focal.sub(origin).norm() };
-    }
-    return { origin, dir };
+    return { origin: this.position, dir };
   }
 }
 
@@ -84,11 +75,25 @@ export class Light {
     this.radius = opts.radius ?? 0.5;
     this.target = opts.target instanceof Vec3 ? opts.target : V(...(opts.target || [0, 0, 0]));
     this.cone = opts.cone ?? Math.PI / 6;
-    this.direction = opts.direction instanceof Vec3 ? opts.direction : V(...(opts.direction || [0, -1, 0]));
+    // Directional lights and spots need an explicit axis. Area/point lights
+    // default their emitter plane to face the target, which keeps soft shadows
+    // and disk sampling aimed where the artist pointed them.
+    const position = this.position, target = this.target;
+    let direction = opts.direction;
+    if (direction === undefined && opts.target !== undefined) direction = target.sub(position).norm();
+    this.direction = direction instanceof Vec3 ? direction : V(...(direction || [0, -1, 0]));
     this.visible = true;
     const extra = { ...opts };
     delete extra.position; delete extra.target; delete extra.direction;
     Object.assign(this, extra);
+  }
+  /** Orthonormal basis around the emitter axis (disk normal, right, up). */
+  diskBasis() {
+    const n = this.direction.norm();
+    const ref = Math.abs(n.y) < .9 ? V(0, 1, 0) : V(1, 0, 0);
+    const right = n.cross(ref).norm();
+    const up = right.cross(n).norm();
+    return { n, right, up };
   }
 }
 
@@ -119,8 +124,10 @@ export class Geometry {
   get triangleCount() { return this.indices.length / 3; }
   computeNormals() {
     const n = new Float64Array(this.positions.length);
+    let degenerate = 0;
     for (let i = 0; i < this.indices.length; i += 3) {
       const a = this.indices[i]*3, b = this.indices[i+1]*3, c = this.indices[i+2]*3;
+      if (a === b || b === c || a === c) { degenerate++; continue; } // zero-area index alias
       const e1 = V(this.positions[b]-this.positions[a], this.positions[b+1]-this.positions[a+1], this.positions[b+2]-this.positions[a+2]);
       const e2 = V(this.positions[c]-this.positions[a], this.positions[c+1]-this.positions[a+1], this.positions[c+2]-this.positions[a+2]);
       const fn = e1.cross(e2);
@@ -131,6 +138,7 @@ export class Geometry {
       n[i] /= l; n[i+1] /= l; n[i+2] /= l;
     }
     this.normals = n;
+    this.degenerateTriangles = degenerate;
     return this;
   }
   computeBounds() {
@@ -289,6 +297,7 @@ export class Scene {
       }
       for (let i = 0; i < geo.indices.length; i += 3) {
         const a = geo.indices[i], b = geo.indices[i+1], c = geo.indices[i+2];
+        if (a === b || b === c || a === c) continue; // degenerate: no area to hit or shade
         tris.push({
           v0: V(worldP[a*3], worldP[a*3+1], worldP[a*3+2]),
           v1: V(worldP[b*3], worldP[b*3+1], worldP[b*3+2]),

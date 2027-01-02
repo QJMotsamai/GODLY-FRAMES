@@ -26,6 +26,17 @@ import { sceneFromJSON } from '../director/director.js';
 
 const WORKER_SOURCE = new URL('./frameWorker.mjs', import.meta.url);
 
+/**
+ * The parity harness receives scene *factories* (closures) from the CLI, so the
+ * worker cannot read the closure. Read the module URL back off the factory
+ * (`resolveSceneSource` tags it) and let the worker import the same file.
+ */
+function modulePathOf(factory) {
+  const path = factory.modulePath || factory.__modulePath;
+  if (!path) throw new Error('parity: scene factory has no module path; the worker cannot see closures');
+  return path;
+}
+
 function makeFactory(source) {
   if (typeof source === 'function') return source;
   return (time, frame) => sceneFromJSON(source).seek(time);
@@ -72,9 +83,9 @@ export async function checkParallelParity({ source, frames = 4, fps = 24, render
   const sequential = Array.from({ length: frames }, (_, f) => renderFrameHash(factory, f, fps, render));
   const poolSize = Math.max(1, Math.min(workers, frames));
   const pool = Array.from({ length: poolSize }, () => new Worker(WORKER_SOURCE));
-  const message = typeof source === 'object'
-    ? { json: source }
-    : { module: source.modulePath, exportName: source.exportName || 'createScene' };
+  const message = typeof source === 'function'
+    ? { module: modulePathOf(source) }
+    : { json: source };
 
   const results = await Promise.all(sequential.map(entry => new Promise((resolvePromise, reject) => {
     const worker = pool[entry.frame % poolSize];

@@ -52,5 +52,9 @@ export function halton(index, dim = 0) {
 }
 export function stratified(index, count, rng) { return (index + rng()) / count; }
 export function r2(index, alpha = 0.7548776662466927, beta = 0.5698402909980532) {
-  return [(index * alpha) % 1, (index * beta) % 1];
+  // Fractions must stay in [0, 1) even for negative indices (bitwise XOR with a
+  // 32-bit constant produces negative ints). `x % 1` keeps the dividend's sign,
+  // which used to yield negative radii and NaN lens samples.
+  const fx = (index * alpha) % 1, fy = (index * beta) % 1;
+  return [fx - Math.floor(fx), fy - Math.floor(fy)];
 }

@@ -9,7 +9,7 @@
  *
  * No GPU required. Every pixel is a pure function of (frame, x, y, sample).
  */
-import { V, Vec3, clamp, mix, saturate, PI, TAU } from './math.js';
+import { V, Vec3, clamp, mix, saturate, PI, TAU, fresnelSchlick, ggxDwh, ggxG1 } from './math.js';
 import { sampleRng, r2, halton } from './rng.js';
 import { BVH } from './bvh.js';
 
@@ -32,9 +32,10 @@ function localBasis(n) {
   return { t, b: n.cross(t), n };
 }
 function toWorld(x, y, z, b) { return b.t.scale(x).addScaled(b.b, y).addScaled(b.n, z).norm(); }
-function fresnelSchlick(cosTheta, f0) {
-  const m = saturate(1 - cosTheta);
-  return f0 + (1 - f0) * m * m * m * m * m;
+function toLocal(v, b) { return V(v.dot(b.t), v.dot(b.b), v.dot(b.n)); }
+function sampleDisk(u1, u2) {
+  const r = Math.sqrt(u1), phi = TAU * u2;
+  return { x: r * Math.cos(phi), y: r * Math.sin(phi) };
 }
 function ggxSample(halfLocal, alpha) {
   const a2 = alpha * alpha;
@@ -43,18 +44,6 @@ function ggxSample(halfLocal, alpha) {
   const sinTheta = Math.sqrt(Math.max(0, 1 - cosTheta * cosTheta));
   return V(sinTheta * Math.cos(phi), sinTheta * Math.sin(phi), cosTheta);
 }
-function ggxDwh(h, alpha) {
-  const a2 = alpha * alpha;
-  const nh = Math.max(h.z, 1e-6);
-  const d = (nh * nh * (a2 - 1) + 1);
-  return a2 / (PI * d * d);
-}
-function ggxLambda(v, alpha) {
-  const a2 = alpha * alpha;
-  const tan2 = (1 - v.z * v.z) / Math.max(v.z * v.z, 1e-6);
-  return 0.5 * (-1 + Math.sqrt(1 + a2 * tan2));
-}
-function ggxG1(v, alpha) { return 1 / (1 + ggxLambda(v, alpha)); }
 
 /** Beer-Lambert transmittance through medium with RGB absorption coefficient. */
 export function beerLambert(sigma, distance) {
@@ -72,6 +61,9 @@ export class PathTracer {
     this.rrStart = opts.rrStart || 2;
     this.useCaustics = opts.useCaustics ?? true;
     this.causticPhotons = opts.causticPhotons ?? 0;
+    this.neeAllLights = opts.neeAllLights ?? 4; // accumulate lights up to this count
+    this.backgroundIntensity = opts.backgroundIntensity ?? 1;
+    this.fireflyClamp = opts.fireflyClamp ?? 50; // per-sample radiance cap (0 disables)
     this.volumetric = opts.volumetric ?? null; // { density, g, color }
     this.spectral = opts.spectral ?? false;
     this.aov = opts.aov ?? false;
@@ -142,22 +134,34 @@ export class PathTracer {
     return [c[0] * scale, c[1] * scale, c[2] * scale];
   }
 
-  /** Sample direct illumination from one light (next-event estimation). */
-  sampleLight(light, hit, u1, u2, u3) {
-    let toLight, dist, pdf, cosLight = 1;
+  /**
+   * Sample direct illumination from one light (next-event estimation).
+   * Area lights are sampled as a disk oriented along their axis; point and
+   * directional lights are delta lights. `radiance` is the emitted radiance
+   * at the sampled point (inverse-square falloff for local lights).
+   */
+  sampleLight(light, hit, u1, u2) {
+    let toLight, dist, radiance;
     if (light.type === 'directional') {
-      toLight = light.direction.scale(-1);
-      dist = 1e6; pdf = 1;
-    } else if (light.type === 'area' && light.radius > 0) {
-      const d = uniformSphere(u1, u2);
-      const pos = light.position.addScaled(d, light.radius);
-      const delta = pos.sub(hit.point);
-      dist = delta.len(); toLight = delta.scale(1 / dist);
-      cosLight = saturate(toLight.dot(d.scale(-1)));
-      pdf = dist * dist / (PI * light.radius * light.radius * Math.max(cosLight, 1e-4));
+      toLight = light.direction.scale(-1).norm();
+      dist = 1e6;
+      radiance = [light.color[0] * light.intensity, light.color[1] * light.intensity, light.color[2] * light.intensity];
     } else {
-      const delta = light.position.sub(hit.point);
-      dist = delta.len(); toLight = delta.scale(1 / dist); pdf = 1;
+      let pos = light.position;
+      if (light.type === 'area' && light.radius > 0) {
+        const d = sampleDisk(u1, u2);
+        const { right, up } = light.diskBasis();
+        pos = light.position.addScaled(right, d.x * light.radius).addScaled(up, d.y * light.radius);
+      }
+      const delta = pos.sub(hit.point);
+      dist = delta.len();
+      toLight = delta.scale(1 / Math.max(dist, 1e-6));
+      const attenuation = 1 / Math.max(dist * dist, 0.01);
+      radiance = [
+        light.color[0] * light.intensity * attenuation,
+        light.color[1] * light.intensity * attenuation,
+        light.color[2] * light.intensity * attenuation,
+      ];
     }
     if (light.type === 'spot') {
       const cosAngle = toLight.dot(light.direction.scale(-1));
@@ -168,13 +172,11 @@ export class PathTracer {
     const shadowOrigin = hit.point.addScaled(hit.normal, EPS * 2);
     const shadowDist = light.type === 'directional' ? 1e5 : dist - EPS * 4;
     if (this.bvh.occluded(shadowOrigin, toLight, shadowDist)) return null;
-    const attenuation = light.type === 'directional' ? 1 : 1 / Math.max(dist * dist, 0.05);
-    const intensity = light.intensity * attenuation / Math.max(pdf, 1e-4);
-    return { dir: toLight, radiance: [light.color[0] * intensity, light.color[1] * intensity, light.color[2] * intensity], dist };
+    return { dir: toLight, radiance, dist };
   }
 
-  /** Trace one path from camera ray; returns RGB plus AOV-side values. */
-  trace(origin, direction, sampleIndex, rng) {
+  /** Trace one path from a camera ray; returns RGB plus first-hit AOV data. */
+  trace(origin, direction, rng) {
     const L = [0, 0, 0], throughput = [1, 1, 1];
     let dir = direction.norm(), pos = origin;
     let firstHit = null;
@@ -183,7 +185,6 @@ export class PathTracer {
     for (let bounce = 0; bounce < this.maxBounces; bounce++) {
       const hit = this.bvh.intersect(pos, dir);
       const tMax = hit ? hit.t : 1e5;
-      const albedoBuf = firstHit ? null : null;
 
       /* Volumetric single scattering: god rays / fog with Henyey-Greenstein */
       if (vol && vol.density > 0) {
@@ -212,8 +213,7 @@ export class PathTracer {
 
       if (!hit) {
         const bg = this.scene.background || [0.02, 0.02, 0.03];
-        const env = this.scene.envIntensity ?? 0.08;
-        for (let k = 0; k < 3; k++) L[k] += throughput[k] * bg[k] * env * 4;
+        for (let k = 0; k < 3; k++) L[k] += throughput[k] * bg[k] * this.backgroundIntensity;
         break;
       }
 
@@ -235,23 +235,19 @@ export class PathTracer {
         if (bump) n = n.addScaled(bump, m.bumpScale).norm();
       }
 
-      if (!firstHit) {
-        firstHit = { t: hit.t, albedo, normal: n };
-        if (this.aovBuffers) {
-          const px = sampleIndex % this.width; // set by caller if needed
-        }
-      }
+      if (!firstHit) firstHit = { t: hit.t, albedo, normal: n };
 
-      /* Emissive surface */
+      /* Emissive contribution. Small emissions are a surface tint and must not
+         stop shading; only dedicated emitters (or very bright ones) terminate
+         the path like a light source. */
       const em = tex.emission ?? m.emission;
       if (em && (em[0] || em[1] || em[2])) {
         for (let k = 0; k < 3; k++) L[k] += throughput[k] * em[k];
-        break;
+        if (m.emitter || Math.max(em[0], em[1], em[2]) > 1) break;
       }
 
       const B = localBasis(n);
-      const Vdir = dir.neg();
-      const vLocal = toWorld(Vdir.x, Vdir.y, Vdir.z, B);
+      const vLocal = toLocal(dir.neg(), B);
       const cosI = Math.max(vLocal.z, 1e-4);
       const metallic = tex.metalness ?? m.metallic;
       const f0 = [
@@ -260,20 +256,31 @@ export class PathTracer {
         mix(0.04, albedo[2], metallic),
       ];
 
-      /* Next-event estimation for diffuse / specular direct light */
+      /* Next-event estimation: accumulate every light for small light counts
+         (deterministic, low variance) or sample one light with an unbiased
+         weight when there are many. */
       if (transmission < 0.5 && this.scene.lights.length) {
-        const light = this.scene.lights[Math.floor(rng() * this.scene.lights.length)];
-        const ls = this.sampleLight(light, { ...hit, normal: n }, rng(), rng(), rng());
-        if (ls) {
-          const lLocal = toWorld(ls.dir.x, ls.dir.y, ls.dir.z, B);
-          // GGX VNDF direct lobe
-          const h = vLocal.add(lLocal).norm();
-          if (h.z > 0) {
-            const D = ggxDwh(h, alpha), G = ggxG1(vLocal, alpha) * ggxG1(lLocal, alpha);
-            const F = [fresnelSchlick(Math.max(vLocal.dot(h), 0), f0[0]), fresnelSchlick(Math.max(vLocal.dot(h), 0), f0[1]), fresnelSchlick(Math.max(vLocal.dot(h), 0), f0[2])];
-            const spec = (D * G) / (4 * Math.max(vLocal.z, 1e-4) * Math.max(lLocal.z, 1e-4));
-            const diff = (1 - metallic) * (1 / PI) * (1 - F[0]) * 0.33 + 0.67 * (1 - metallic) * (1 / PI);
-            for (let k = 0; k < 3; k++) L[k] += throughput[k] * ls.radiance[k] * Math.max(lLocal.z, 0) * (albedo[k] * diff * 0.7 + F[k] * spec * 0.7);
+        const lights = this.scene.lights;
+        const sampleAll = lights.length <= this.neeAllLights;
+        const count = sampleAll ? lights.length : 1;
+        const lightWeight = sampleAll ? 1 : lights.length;
+        for (let li = 0; li < count; li++) {
+          const light = sampleAll ? lights[li] : lights[Math.floor(rng() * lights.length)];
+          const ls = this.sampleLight(light, { ...hit, normal: n }, rng(), rng());
+          if (!ls) continue;
+          const lLocal = toLocal(ls.dir, B);
+          const cosL = Math.max(lLocal.z, 0);
+          if (cosL <= 0) continue;
+          const hLocal = vLocal.add(lLocal).norm();
+          const vdh = Math.max(vLocal.dot(hLocal), 1e-4);
+          const D = ggxDwh(Math.max(hLocal.z, 0), alpha);
+          const G = ggxG1(Math.max(vLocal.z, 0), alpha) * ggxG1(Math.max(lLocal.z, 0), alpha);
+          const fSpec = (D * G) / (4 * cosI * cosL);
+          const fDiff = (1 - metallic) / PI;
+          for (let k = 0; k < 3; k++) {
+            const F = fresnelSchlick(vdh, f0[k]);
+            L[k] += throughput[k] * ls.radiance[k] * cosL * lightWeight
+              * (albedo[k] * fDiff * (1 - F) + F * fSpec);
           }
         }
         // Refractive caustic contribution
@@ -282,6 +289,11 @@ export class PathTracer {
           for (let k = 0; k < 3; k++) L[k] += throughput[k] * albedo[k] * caustic[k] * (1 - metallic);
         }
       }
+
+      /* Environment ambient: a uniform dome of background radiance. */
+      const ambient = this.scene.background || [0, 0, 0];
+      const envAmount = this.scene.envIntensity ?? 0.08;
+      for (let k = 0; k < 3; k++) L[k] += throughput[k] * albedo[k] * ambient[k] * envAmount;
 
       /* Russian roulette */
       if (bounce >= this.rrStart) {
@@ -294,7 +306,7 @@ export class PathTracer {
       const u = rng(), u1 = rng(), u2 = rng();
       const pTrans = transmission;
       const pSSS = sssWeight * (1 - metallic) * (1 - pTrans);
-      const pSpec = metallic > 0.5 ? 0.92 : 0.25 + m.coat * 0.2;
+      const pSpec = metallic > 0.5 ? 1 : 0.18 + m.coat * 0.35;
       let nextDir;
 
       if (u < pTrans) {
@@ -333,15 +345,23 @@ export class PathTracer {
       }
 
       if (rng() < pSpec) {
-        // GGX VNDF specular reflection
+        // GGX D-weighted importance sample; the half-vector pdf is converted
+        // to the reflected-direction pdf before weighting the throughput.
         const hLocal = ggxSample([u1, u2], alpha);
         const h = toWorld(hLocal.x, hLocal.y, hLocal.z, B);
         nextDir = dir.sub(h.scale(2 * dir.dot(h))).norm();
-        const D = ggxDwh(hLocal, alpha), G = ggxG1(vLocal, alpha) * ggxG1(toWorld(nextDir.x, nextDir.y, nextDir.z, B), alpha);
-        const F = fresnelSchlick(Math.max(vLocal.dot(h), 0), (f0[0] + f0[1] + f0[2]) / 3);
-        const pdf = (D * G * Math.max(vLocal.dot(h), 1e-4)) / (4 * cosI);
-        const weight = (D * G * F) / (4 * cosI * Math.max(pdf, 1e-4));
-        for (let k = 0; k < 3; k++) throughput[k] *= clamp(weight, 0, 4);
+        const lLocal = toLocal(nextDir, B);
+        const cosL = Math.max(lLocal.z, 0);
+        const vdh = Math.max(vLocal.dot(hLocal), 1e-4);
+        const D = ggxDwh(Math.max(hLocal.z, 0), alpha);
+        const G = ggxG1(Math.max(vLocal.z, 0), alpha) * ggxG1(Math.max(lLocal.z, 0), alpha);
+        const pdfL = (D * Math.max(hLocal.z, 1e-4)) / (4 * vdh);
+        for (let k = 0; k < 3; k++) {
+          const F = fresnelSchlick(vdh, f0[k]);
+          const brdf = (D * G * F) / (4 * cosI * Math.max(lLocal.z, 1e-4));
+          const weight = cosL > 0 ? brdf * cosL / Math.max(pdfL, 1e-4) : 0;
+          throughput[k] *= clamp(weight, 0, 8);
+        }
       } else {
         nextDir = cosineHemisphere(n, u1, u2);
         for (let k = 0; k < 3; k++) throughput[k] *= albedo[k];
@@ -374,8 +394,11 @@ export class PathTracer {
             const focal = o.addScaled(ray.dir, cam.focusDistance / Math.max(ray.dir.dot(forward), 1e-4));
             ray.origin = o; ray.dir = focal.sub(o).norm();
           }
-          const res = this.trace(ray.origin, ray.dir, s, rng);
-          r += res.L[0]; g += res.L[1]; b += res.L[2];
+          const res = this.trace(ray.origin, ray.dir, rng);
+          const cap = this.fireflyClamp;
+          r += cap > 0 ? Math.min(res.L[0], cap) : res.L[0];
+          g += cap > 0 ? Math.min(res.L[1], cap) : res.L[1];
+          b += cap > 0 ? Math.min(res.L[2], cap) : res.L[2];
           if (this.aovBuffers && res.firstHit) {
             const p = (y * width + x) * 3;
             this.aovBuffers.albedo[p] += res.firstHit.albedo[0];

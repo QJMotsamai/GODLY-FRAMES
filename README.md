@@ -1,8 +1,8 @@
 # Godly Frames
 
-[![Godly Frames animated repository preview](docs/assets/godly-frames-readme-preview.gif)](docs/assets/godly-frames-readme-preview.mp4)
+[![Godly Frames path-traced preview](docs/assets/godly-frames-readme-preview.gif)](docs/assets/godly-frames-readme-preview.mp4)
 
-*12-second animated preview · [Watch the 720p MP4](docs/assets/godly-frames-readme-preview.mp4) · [Composition source](examples/readme-motion.html)*
+*6-second, 24 fps preview rendered entirely by the CPU Monte Carlo path tracer · [Watch the MP4](docs/assets/godly-frames-readme-preview.mp4) · [Showcase scene](examples/showcase.mjs)*
 
 Godly Frames is a code-based, deterministic, CPU-first 3D animation and motion-graphics studio. It combines a JavaScript scene graph, procedural materials and biology, position-based physics, analytical animation, a Monte Carlo path tracer, a z-buffer rasterizer, and optional upstream integrations.
 
@@ -49,17 +49,18 @@ ship — see [docs/COMPARE.md](docs/COMPARE.md) for the feature matrix:
 
 ## Repository presentation
 
-- [Animated README preview](docs/assets/godly-frames-readme-preview.gif) — 960×540, 12-second looping GIF.
-- [README motion video](docs/assets/godly-frames-readme-preview.mp4) — 1280×720, 24 fps MP4.
-- [Motion composition source](examples/readme-motion.html) — deterministic `window.frame(time)` source.
-- [High-resolution cover](docs/assets/godly-frames-cover.png) — 1920×1080 PNG poster.
-- [High-resolution workflow graphic](docs/assets/godly-frames-workflow.png) — 1920×1080 PNG.
-- [18-second captioned explainer](docs/assets/godly-frames-explainer.mp4) — a separate quick-start walkthrough in 1920×1080 MP4.
-- [Explainer script and subtitles](docs/EXPLAINER_SCRIPT.md) and [SRT file](docs/assets/godly-frames-explainer.srt).
+Every image and animated preview below is produced by Godly Frames' own CPU renderer — no HTML/CSS screen capture, stock footage, or external footage.
+
+- [Animated README preview](docs/assets/godly-frames-readme-preview.gif) — 640×360, 6-second, 24 fps looping GIF of the path-traced showcase.
+- [README motion video](docs/assets/godly-frames-readme-preview.mp4) — 640×360, 24 fps native MJPEG/MP4 from the same 144 rendered frames.
+- [Path-traced showcase scene](examples/showcase.mjs) — metallic gold, dispersive glass, area lights, and an orbiting camera; rendered by `scripts/render-showcase.mjs` and encoded with `godly video`.
+- [High-resolution cover](docs/assets/godly-frames-cover.png) — 1280×720 poster built from path-traced panels with `scripts/compose-poster.mjs`.
+- [High-resolution workflow graphic](docs/assets/godly-frames-workflow.png) — 1280×720 poster of path-traced stills (portrait, motion graphic, showcase).
+- [18-second captioned explainer](docs/assets/godly-frames-explainer.mp4) — a separate quick-start walkthrough demonstrating the optional HTML composition/capture workflow; [script](docs/EXPLAINER_SCRIPT.md) and [SRT](docs/assets/godly-frames-explainer.srt).
 - [Hashtag and GitHub topics guidance](docs/HASHTAGS.md) for repository and social posts.
 - [Asset provenance and licensing](docs/assets/README.md) for the curated media.
 
-The README preview is an original motion-graphics composition rendered from `examples/readme-motion.html`. The separate 18-second explainer covers installation, rendering, capture, HTTP/MCP, and sharing. All presentation assets are included in this repository.
+Reproduce the assets locally with `node scripts/render-showcase.mjs`, `node scripts/render-frame.mjs`, and `node scripts/compose-poster.mjs`. The same frame number always produces the same image: the preview's 144 PNG frames were rendered in two parallel processes and encoded deterministically with the built-in zero-dependency encoders.
 
 ## Quick start
 
